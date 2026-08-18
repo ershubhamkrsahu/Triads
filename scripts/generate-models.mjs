@@ -1,5 +1,5 @@
 /**
- * Generates the playful 3D toy-world GLB model library.
+ * Generates the modern miniature-garden GLB model library for Triad.
  * Run: node scripts/generate-models.mjs
  */
 import * as THREE from "three";
@@ -26,25 +26,59 @@ globalThis.FileReader = class {
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), "../public/models");
 
-const mat = (name, color, roughness = 0.45, metalness = 0) =>
+const mat = (name, color, roughness = 0.5, metalness = 0) =>
   new THREE.MeshStandardMaterial({ name, color, roughness, metalness });
 
-const CREAM = mat("cream", 0xfff5e1, 0.62);
-const CREAM_PAD = mat("cream-pad", 0xfffaf0, 0.7);
-const TAN = mat("tan", 0xe3cba6, 0.82);
-const TAN_DARK = mat("tan-dark", 0xc9ab82, 0.85);
+// Ceramic board + wood + brass
+const IVORY = mat("ivory", 0xfbf4e4, 0.3);
+const IVORY_SHADE = mat("ivory-shade", 0xe9dcc7, 0.55);
+const PAD = mat("pad", 0xfffbf2, 0.38);
+const WOOD = mat("wood", 0xb98255, 0.74);
+const WOOD_DARK = mat("wood-dark", 0x94643d, 0.82);
+const WOOD_LIGHT = mat("wood-light", 0xd7a97a, 0.72);
+const BRASS = mat("brass", 0xcaa351, 0.28, 0.82);
+const BRASS_LIGHT = mat("brass-light", 0xecd28e, 0.24, 0.7);
+
+// Pieces
 const BLUE = mat("blue", 0x2e7bff, 0.14, 0.06);
 const BLUE_DARK = mat("blue-dark", 0x1554c8, 0.2);
-const PINK = mat("pink", 0xff6fa5, 0.38);
-const PINK_DARK = mat("pink-dark", 0xe04880, 0.42);
-const YELLOW = mat("yellow", 0xffd166, 0.45);
-const GREEN = mat("green", 0x6fbf73, 0.75);
-const LEAF = mat("leaf", 0x4ea862, 0.7);
+const PINK = mat("pink", 0xff6fa5, 0.32);
+const PINK_DARK = mat("pink-dark", 0xe04880, 0.38);
+const PIECE_HIGHLIGHT = mat("highlight", 0xffffff, 0.25);
+
+// Figurine (body / foot tinted at runtime per player)
+const FIG_BODY = mat("body", 0x4d8dff, 0.32);
+const FIG_BELLY = mat("belly", 0xfff8ee, 0.5);
+const FIG_FOOT = mat("foot", 0x1f5fd0, 0.4);
+const FIG_EYE = mat("eye", 0x243352, 0.22);
+const FIG_EYE_WHITE = mat("eye-white", 0xffffff, 0.25);
+const FIG_CHEEK = mat("cheek", 0xff9dbd, 0.6);
+const FIG_SPROUT = mat("sprout", 0x6fbf73, 0.6);
+const FIG_SPROUT_LIGHT = mat("sprout-light", 0x9ade8c, 0.6);
+
+// Garden
+const GREEN = mat("green", 0x63b56c, 0.8);
+const GREEN_DEEP = mat("green-deep", 0x4a9c5c, 0.82);
+const LEAF = mat("leaf", 0x4ea862, 0.72);
 const LEAF_LIGHT = mat("leaf-light", 0x8fd67c, 0.72);
-const STONE = mat("stone", 0xc9c3b6, 0.9);
-const STONE_LIGHT = mat("stone-light", 0xe3ddd0, 0.9);
-const WHITE = mat("white", 0xffffff, 0.2);
-const POT = mat("pot", 0xe8a87c, 0.72);
+const SAGE = mat("sage", 0x8cc7a4, 0.62);
+const SAGE_DEEP = mat("sage-deep", 0x63ab8c, 0.64);
+const STONE = mat("stone", 0xcfc9bc, 0.9);
+const STONE_LIGHT = mat("stone-light", 0xe7e1d5, 0.9);
+const POT = mat("pot", 0xe7a67d, 0.7);
+const POT_CREAM = mat("pot-cream", 0xf6ead8, 0.55);
+const SOIL = mat("soil", 0x7a5540, 0.95);
+const PETAL_PINK = mat("petal-pink", 0xff7fae, 0.5);
+const PETAL_SOFT = mat("petal-soft", 0xffb2cd, 0.52);
+const YELLOW = mat("yellow", 0xffd166, 0.45);
+const WIRE = mat("wire", 0x4a3b2f, 0.7);
+const BULB = new THREE.MeshStandardMaterial({
+  name: "bulb",
+  color: 0xfff2c0,
+  emissive: 0xffbe45,
+  emissiveIntensity: 1.6,
+  roughness: 0.35,
+});
 
 const group = () => new THREE.Group();
 const add = (parent, geometry, material, position = [0, 0, 0], rotation = [0, 0, 0], scale = [1, 1, 1]) => {
@@ -90,14 +124,14 @@ function roundedHole(cx, cy, size, radius) {
   return path;
 }
 
-function extrudeFlat(shape, depth, bevel = 0.04) {
+function extrudeFlat(shape, depth, bevel = 0.04, curveSegments = 6) {
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,
     bevelSize: bevel,
-    bevelSegments: 1,
-    curveSegments: 5,
+    bevelSegments: 2,
+    curveSegments,
   });
   geo.rotateX(-Math.PI / 2);
   return geo;
@@ -105,127 +139,280 @@ function extrudeFlat(shape, depth, bevel = 0.04) {
 
 const CELL_SPACING = 1.55;
 
-/** 1. Cream raised board frame with 9 deep recessed, soft-shadowed cells. */
+/** 1. Ivory ceramic board on a walnut plinth with brass corner rivets. */
 function makeBoard() {
   const g = group();
   g.name = "Board";
 
-  // Solid tan underside forms the deep floor of each recessed cell
-  add(g, extrudeFlat(roundedSquare(5.65, 0.72), 0.3, 0.06), TAN, [0, -0.36, 0]);
-  add(g, extrudeFlat(roundedSquare(5.75, 0.76), 0.12, 0.04), TAN_DARK, [0, -0.48, 0]);
+  // Two-tier walnut base
+  add(g, extrudeFlat(roundedSquare(6.12, 0.92), 0.32, 0.05, 8), WOOD, [0, -0.76, 0]);
+  add(g, extrudeFlat(roundedSquare(5.86, 0.84), 0.08, 0.03, 8), WOOD_DARK, [0, -0.86, 0]);
 
-  // Cream top frame with 9 rounded-square holes
-  const frame = roundedSquare(5.65, 0.72);
+  // Recess floor (warm shaded ivory)
+  add(g, extrudeFlat(roundedSquare(5.64, 0.78), 0.2, 0.04), IVORY_SHADE, [0, -0.34, 0]);
+
+  // Ceramic top frame with nine rounded-square wells
+  const frame = roundedSquare(5.65, 0.78);
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3; col++) {
       const x = (col - 1) * CELL_SPACING;
       const z = (row - 1) * CELL_SPACING;
-      frame.holes.push(roundedHole(x, -z, 1.34, 0.28));
+      frame.holes.push(roundedHole(x, -z, 1.36, 0.3));
     }
   }
-  add(g, extrudeFlat(frame, 0.36, 0.045), CREAM, [0, -0.02, 0]);
+  add(g, extrudeFlat(frame, 0.36, 0.05, 8), IVORY, [0, -0.02, 0]);
 
-  // Playful corner bumps
-  for (const [x, z] of [[-2.35, -2.35], [2.35, -2.35], [2.35, 2.35], [-2.35, 2.35]]) {
-    add(g, new THREE.SphereGeometry(0.2, 14, 10), YELLOW, [x, 0.35, z], [0, 0, 0], [1, 0.72, 1]);
+  // Brass corner rivets
+  for (const [x, z] of [
+    [-2.36, -2.36],
+    [2.36, -2.36],
+    [2.36, 2.36],
+    [-2.36, 2.36],
+  ]) {
+    add(g, new THREE.CylinderGeometry(0.115, 0.13, 0.05, 18), BRASS, [x, 0.4, z]);
+    add(g, new THREE.SphereGeometry(0.07, 14, 10), BRASS_LIGHT, [x, 0.43, z], [0, 0, 0], [1, 0.55, 1]);
+  }
+
+  // Subtle brass dots along the frame mid-edges
+  for (const [x, z] of [
+    [-2.08, -2.08],
+    [2.08, -2.08],
+    [2.08, 2.08],
+    [-2.08, 2.08],
+  ]) {
+    add(g, new THREE.SphereGeometry(0.045, 10, 8), BRASS_LIGHT, [x, 0.395, z], [0, 0, 0], [1, 0.5, 1]);
   }
   return g;
 }
 
-/** 2. Individual raised cell pad that lifts on hover and shakes on invalid moves. */
+/** 2. Individual ceramic cell pad that lifts on hover and shakes on invalid moves. */
 function makeCellPad() {
   const g = group();
   g.name = "CellPad";
-  add(g, extrudeFlat(roundedSquare(1.14, 0.22), 0.06, 0.02), CREAM_PAD, [0, 0, 0]);
+  add(g, extrudeFlat(roundedSquare(1.16, 0.25), 0.055, 0.018), PAD, [0, 0, 0]);
   return g;
 }
 
-/** 3. Glossy electric-blue X object. */
+/** 3. Glossy electric-blue plus / cross piece. */
 function makeMarkX() {
   const g = group();
   g.name = "MarkX";
-  const barGeo = new THREE.CapsuleGeometry(0.17, 0.98, 8, 16);
-  add(g, barGeo, BLUE, [0, 0.26, 0], [Math.PI / 2, 0, 0], [1, 1, 1]);
-  add(g, barGeo, BLUE, [0, 0.26, 0], [Math.PI / 2, 0, Math.PI / 2], [1, 1, 1]);
-  add(g, new THREE.SphereGeometry(0.22, 16, 12), BLUE_DARK, [0, 0.25, 0], [0, 0, 0], [1, 0.65, 1]);
-  // Glossy highlight blobs
-  add(g, new THREE.SphereGeometry(0.07, 10, 8), WHITE, [-0.22, 0.44, -0.22], [0, 0, 0], [1.8, 0.45, 0.7]);
-  add(g, new THREE.SphereGeometry(0.055, 10, 8), WHITE, [0.24, 0.43, -0.18], [0, 0, 0], [1.6, 0.4, 0.6]);
+  const barGeo = new THREE.CapsuleGeometry(0.165, 0.9, 10, 18);
+  add(g, barGeo, BLUE, [0, 0.26, 0], [Math.PI / 2, 0, 0]);
+  add(g, barGeo, BLUE, [0, 0.26, 0], [Math.PI / 2, 0, Math.PI / 2]);
+  add(g, new THREE.SphereGeometry(0.215, 18, 12), BLUE_DARK, [0, 0.25, 0], [0, 0, 0], [1, 0.6, 1]);
+  add(g, new THREE.SphereGeometry(0.085, 12, 10), BLUE, [0, 0.33, 0], [0, 0, 0], [1, 0.6, 1]);
+  // Glossy highlights
+  add(g, new THREE.SphereGeometry(0.062, 12, 8), PIECE_HIGHLIGHT, [-0.2, 0.44, -0.33], [0, 0, 0], [2.1, 0.35, 0.9]);
+  add(g, new THREE.SphereGeometry(0.05, 12, 8), PIECE_HIGHLIGHT, [0.33, 0.43, 0.14], [0, 0, 0], [1.8, 0.35, 0.8]);
   return g;
 }
 
-/** 4. Pink inflated rubber-like O ring. */
+/** 4. Inflated candy-pink rubber ring. */
 function makeMarkO() {
   const g = group();
   g.name = "MarkO";
-  const ring = new THREE.TorusGeometry(0.43, 0.2, 24, 44);
-  add(g, ring, PINK, [0, 0.24, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.82]);
-  add(g, new THREE.TorusGeometry(0.43, 0.075, 12, 36), PINK_DARK, [0, 0.14, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.82]);
-  add(g, new THREE.SphereGeometry(0.11, 12, 8), WHITE, [-0.33, 0.38, -0.28], [0, 0, 0], [1.6, 0.42, 0.8]);
+  const ring = new THREE.TorusGeometry(0.42, 0.195, 26, 48);
+  add(g, ring, PINK, [0, 0.24, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.86]);
+  add(g, new THREE.TorusGeometry(0.42, 0.07, 14, 40), PINK_DARK, [0, 0.135, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.86]);
+  add(g, new THREE.SphereGeometry(0.1, 14, 10), PIECE_HIGHLIGHT, [-0.32, 0.385, -0.3], [0, 0, 0], [1.7, 0.38, 0.85]);
+  add(g, new THREE.SphereGeometry(0.06, 12, 8), PIECE_HIGHLIGHT, [0.26, 0.39, 0.3], [0, 0, 0], [1.5, 0.35, 0.8]);
   return g;
 }
 
-/** 5. Floating scoreboard capsule (tinted at runtime per player). */
-function makeScoreCapsule() {
+/** 5. Cute garden mascot figurine holding the player's score badge. */
+function makeFigurine() {
   const g = group();
-  g.name = "ScoreCapsule";
-  add(g, new THREE.CapsuleGeometry(0.44, 0.58, 10, 24), WHITE, [0, 0, 0]);
-  add(g, new THREE.SphereGeometry(0.12, 12, 8), WHITE, [-0.18, 0.42, 0.3], [0, 0, 0], [1.2, 0.6, 0.6]);
+  g.name = "Figurine";
+
+  // Feet
+  add(g, new THREE.SphereGeometry(0.17, 16, 12), FIG_FOOT, [-0.21, 0.095, 0.1], [0, 0.2, 0], [1.1, 0.62, 1.25]);
+  add(g, new THREE.SphereGeometry(0.17, 16, 12), FIG_FOOT, [0.21, 0.095, 0.1], [0, -0.2, 0], [1.1, 0.62, 1.25]);
+
+  // Round body
+  add(g, new THREE.SphereGeometry(0.5, 28, 22), FIG_BODY, [0, 0.62, 0], [0, 0, 0], [1, 1.08, 0.86]);
+  // Belly patch
+  add(g, new THREE.SphereGeometry(0.31, 22, 16), FIG_BELLY, [0, 0.52, 0.25], [0, 0, 0], [1, 1.02, 0.55]);
+  // Arms
+  add(g, new THREE.SphereGeometry(0.15, 16, 12), FIG_BODY, [-0.49, 0.58, 0.02], [0, 0, -0.5], [0.72, 1.15, 0.8]);
+  add(g, new THREE.SphereGeometry(0.15, 16, 12), FIG_BODY, [0.49, 0.58, 0.02], [0, 0, 0.5], [0.72, 1.15, 0.8]);
+
+  // Face
+  for (const side of [-1, 1]) {
+    add(g, new THREE.SphereGeometry(0.115, 18, 14), FIG_EYE_WHITE, [side * 0.17, 0.82, 0.385], [0, 0, 0], [0.9, 1.05, 0.55]);
+    add(g, new THREE.SphereGeometry(0.062, 14, 12), FIG_EYE, [side * 0.16, 0.825, 0.455], [0, 0, 0], [1, 1.05, 0.55]);
+    add(g, new THREE.SphereGeometry(0.025, 10, 8), FIG_EYE_WHITE, [side * 0.145, 0.86, 0.485], [0, 0, 0], [1, 1, 0.6]);
+    add(g, new THREE.SphereGeometry(0.07, 12, 10), FIG_CHEEK, [side * 0.32, 0.69, 0.3], [0, 0, 0], [1.25, 0.72, 0.42]);
+  }
+  // Smile
+  add(
+    g,
+    new THREE.TorusGeometry(0.095, 0.022, 8, 18, Math.PI),
+    FIG_EYE,
+    [0, 0.77, 0.43],
+    [0, 0, Math.PI],
+    [1, 0.8, 1]
+  );
+
+  // Head sprout
+  add(g, new THREE.CylinderGeometry(0.032, 0.042, 0.16, 10), FIG_SPROUT, [0, 1.19, 0]);
+  add(g, new THREE.SphereGeometry(0.14, 14, 10), FIG_SPROUT, [-0.13, 1.3, 0], [0, 0, 0.6], [1.35, 0.55, 0.8]);
+  add(g, new THREE.SphereGeometry(0.13, 14, 10), FIG_SPROUT_LIGHT, [0.13, 1.31, 0], [0, 0, -0.6], [1.35, 0.55, 0.8]);
+  add(g, new THREE.SphereGeometry(0.095, 12, 10), FIG_SPROUT_LIGHT, [0, 1.29, 0.02], [0, 0, 0], [1, 1, 0.9]);
   return g;
 }
 
-/** 6. Tiny toy plant in a terracotta pot. */
+/** 6. Leafy potted plant. */
 function makePlant() {
   const g = group();
   g.name = "Plant";
-  add(g, new THREE.CylinderGeometry(0.22, 0.17, 0.32, 14), POT, [0, 0.16, 0]);
-  add(g, new THREE.TorusGeometry(0.225, 0.035, 8, 18), YELLOW, [0, 0.31, 0], [-Math.PI / 2, 0, 0]);
-  add(g, new THREE.CylinderGeometry(0.035, 0.045, 0.28, 8), LEAF, [0, 0.42, 0]);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + 0.3;
+  add(g, new THREE.CylinderGeometry(0.24, 0.18, 0.34, 18), POT, [0, 0.17, 0]);
+  add(g, new THREE.TorusGeometry(0.245, 0.042, 10, 22), POT_CREAM, [0, 0.335, 0], [-Math.PI / 2, 0, 0]);
+  add(g, new THREE.CylinderGeometry(0.21, 0.21, 0.04, 16), SOIL, [0, 0.34, 0]);
+  add(g, new THREE.CylinderGeometry(0.035, 0.048, 0.32, 10), LEAF, [0, 0.5, 0]);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3;
     add(
       g,
-      new THREE.SphereGeometry(0.16, 12, 8),
+      new THREE.SphereGeometry(0.17, 14, 10),
       i % 2 ? LEAF_LIGHT : GREEN,
-      [Math.cos(a) * 0.16, 0.55 + (i % 2) * 0.07, Math.sin(a) * 0.16],
-      [0, -a, 0.35],
-      [1.4, 0.55, 0.9]
+      [Math.cos(a) * 0.17, 0.64 + (i % 2) * 0.07, Math.sin(a) * 0.17],
+      [0, -a, 0.42],
+      [1.45, 0.52, 0.92]
     );
   }
-  add(g, new THREE.SphereGeometry(0.13, 12, 8), LEAF_LIGHT, [0, 0.68, 0], [0, 0, 0], [1, 1.25, 1]);
+  add(g, new THREE.SphereGeometry(0.145, 14, 10), LEAF_LIGHT, [0, 0.8, 0], [0, 0, 0], [1, 1.28, 1]);
+  add(g, new THREE.SphereGeometry(0.1, 12, 8), LEAF, [0.16, 0.84, 0.08], [0, 0, -0.5], [1.2, 0.6, 0.9]);
   return g;
 }
 
-/** 7. Rounded miniature stones. */
+/** 7. Potted succulent with a rosette of fat sage leaves. */
+function makeSucculent() {
+  const g = group();
+  g.name = "Succulent";
+  add(g, new THREE.CylinderGeometry(0.3, 0.22, 0.36, 20), POT_CREAM, [0, 0.18, 0]);
+  add(g, new THREE.TorusGeometry(0.3, 0.05, 10, 24), POT, [0, 0.365, 0], [-Math.PI / 2, 0, 0]);
+  add(g, new THREE.CylinderGeometry(0.265, 0.265, 0.05, 18), SOIL, [0, 0.385, 0]);
+  for (let ring = 0; ring < 3; ring++) {
+    const count = 8 - ring * 2;
+    const radius = 0.2 - ring * 0.06;
+    const y = 0.46 + ring * 0.085;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + ring * 0.45;
+      add(
+        g,
+        new THREE.SphereGeometry(0.13 - ring * 0.02, 16, 12),
+        ring === 0 ? SAGE_DEEP : ring === 1 ? SAGE : LEAF_LIGHT,
+        [Math.cos(a) * radius, y, Math.sin(a) * radius],
+        [0, -a, 0.5 - ring * 0.15],
+        [1.55 - ring * 0.25, 0.52, 0.95]
+      );
+    }
+  }
+  add(g, new THREE.SphereGeometry(0.115, 16, 12), LEAF_LIGHT, [0, 0.68, 0], [0, 0, 0], [1, 1.15, 1]);
+  add(g, new THREE.SphereGeometry(0.07, 12, 10), PETAL_SOFT, [0.02, 0.78, 0], [0, 0, 0], [1, 1, 1]);
+  return g;
+}
+
+/** 8. Full rounded bush with a few blossoms. */
+function makeBush() {
+  const g = group();
+  g.name = "Bush";
+  add(g, new THREE.SphereGeometry(0.56, 22, 18), GREEN, [0, 0.44, 0], [0, 0, 0], [1.05, 0.9, 1]);
+  add(g, new THREE.SphereGeometry(0.42, 20, 16), GREEN_DEEP, [-0.44, 0.34, 0.08], [0, 0, 0], [1, 0.9, 1]);
+  add(g, new THREE.SphereGeometry(0.4, 20, 16), LEAF, [0.44, 0.33, -0.06], [0, 0, 0], [1, 0.92, 1]);
+  add(g, new THREE.SphereGeometry(0.36, 20, 16), LEAF_LIGHT, [0.06, 0.78, 0.06], [0, 0, 0], [1.05, 0.88, 1]);
+  add(g, new THREE.SphereGeometry(0.27, 18, 14), LEAF_LIGHT, [-0.32, 0.62, -0.22], [0, 0, 0], [1, 0.9, 1]);
+  // Blossoms
+  for (const [x, y, z, c] of [
+    [0.28, 0.68, 0.34, PETAL_PINK],
+    [-0.28, 0.52, 0.42, PETAL_SOFT],
+    [0.48, 0.46, 0.14, YELLOW],
+    [-0.05, 0.46, 0.52, PETAL_PINK],
+  ]) {
+    add(g, new THREE.SphereGeometry(0.07, 10, 8), c, [x, y, z], [0, 0, 0], [1, 0.75, 0.8]);
+  }
+  return g;
+}
+
+/** 9. Low wooden garden fence segment (2 units long). */
+function makeFence() {
+  const g = group();
+  g.name = "Fence";
+  for (const x of [-0.86, 0.86]) {
+    add(g, new THREE.CapsuleGeometry(0.085, 0.62, 8, 14), WOOD_LIGHT, [x, 0.4, 0]);
+    add(g, new THREE.SphereGeometry(0.1, 14, 10), WOOD_LIGHT, [x, 0.83, 0], [0, 0, 0], [1, 0.8, 1]);
+  }
+  for (const y of [0.32, 0.58]) {
+    add(g, new THREE.CapsuleGeometry(0.052, 1.72, 8, 12), WOOD_LIGHT, [0, y, 0], [0, 0, Math.PI / 2]);
+  }
+  return g;
+}
+
+/** 10. String of glowing fairy lights strung between two wooden posts. */
+function makeFairyLights() {
+  const g = group();
+  g.name = "FairyLights";
+  for (const x of [-2.2, 2.2]) {
+    add(g, new THREE.CylinderGeometry(0.065, 0.085, 1.18, 12), WOOD_LIGHT, [x, 0.6, 0]);
+    add(g, new THREE.SphereGeometry(0.105, 16, 12), WOOD, [x, 1.24, 0]);
+    add(g, new THREE.CylinderGeometry(0.15, 0.18, 0.08, 14), WOOD_DARK, [x, 0.04, 0]);
+  }
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-2.2, 1.22, 0),
+    new THREE.Vector3(-1.15, 0.93, 0.06),
+    new THREE.Vector3(0, 0.78, 0.1),
+    new THREE.Vector3(1.15, 0.93, 0.06),
+    new THREE.Vector3(2.2, 1.22, 0),
+  ]);
+  add(g, new THREE.TubeGeometry(curve, 36, 0.024, 6, false), WIRE);
+  const bulbGeo = new THREE.SphereGeometry(0.088, 14, 12);
+  const capGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.07, 8);
+  for (let i = 0; i < 9; i++) {
+    const t = 0.07 + (i / 8) * 0.86;
+    const pt = curve.getPoint(t);
+    add(g, capGeo, WIRE, [pt.x, pt.y - 0.03, pt.z]);
+    add(g, bulbGeo, BULB, [pt.x, pt.y - 0.13, pt.z], [0, 0, 0], [1, 1.15, 1]);
+  }
+  return g;
+}
+
+/** 11. Rounded miniature stones. */
 function makeStone() {
   const g = group();
   g.name = "Stone";
-  add(g, new THREE.SphereGeometry(0.26, 12, 8), STONE, [0, 0.11, 0], [0, 0.4, 0], [1.3, 0.65, 1]);
-  add(g, new THREE.SphereGeometry(0.16, 10, 8), STONE_LIGHT, [0.25, 0.07, 0.14], [0, 0, 0], [1.2, 0.6, 1]);
+  add(g, new THREE.SphereGeometry(0.26, 14, 10), STONE, [0, 0.11, 0], [0, 0.4, 0], [1.3, 0.65, 1]);
+  add(g, new THREE.SphereGeometry(0.16, 12, 8), STONE_LIGHT, [0.25, 0.07, 0.14], [0, 0, 0], [1.2, 0.6, 1]);
+  add(g, new THREE.SphereGeometry(0.1, 10, 8), STONE, [-0.24, 0.05, 0.18], [0, 0, 0], [1, 0.7, 1]);
   return g;
 }
 
-/** 8. Playful miniature flower. */
+/** 12. Playful miniature pink flower cluster. */
 function makeFlower() {
   const g = group();
   g.name = "Flower";
-  add(g, new THREE.CylinderGeometry(0.022, 0.026, 0.42, 8), LEAF, [0, 0.21, 0]);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
+  add(g, new THREE.CylinderGeometry(0.024, 0.03, 0.44, 8), LEAF, [0, 0.22, 0]);
+  add(g, new THREE.SphereGeometry(0.1, 10, 8), LEAF_LIGHT, [0.09, 0.18, 0.02], [0, 0, -0.6], [1.4, 0.4, 0.8]);
+  add(g, new THREE.SphereGeometry(0.09, 10, 8), LEAF, [-0.08, 0.25, 0.03], [0, 0, 0.6], [1.3, 0.4, 0.8]);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
     add(
       g,
-      new THREE.SphereGeometry(0.09, 10, 8),
-      PINK,
-      [Math.cos(a) * 0.13, 0.44, Math.sin(a) * 0.13],
+      new THREE.SphereGeometry(0.095, 12, 10),
+      i % 2 ? PETAL_PINK : PETAL_SOFT,
+      [Math.cos(a) * 0.14, 0.46, Math.sin(a) * 0.14],
       [0, 0, 0],
-      [1.2, 0.5, 1.2]
+      [1.25, 0.48, 1.25]
     );
   }
-  add(g, new THREE.SphereGeometry(0.08, 10, 8), YELLOW, [0, 0.46, 0], [0, 0, 0], [1, 0.7, 1]);
+  add(g, new THREE.SphereGeometry(0.085, 12, 10), YELLOW, [0, 0.48, 0], [0, 0, 0], [1, 0.72, 1]);
+  // Small side bud
+  add(g, new THREE.CylinderGeometry(0.02, 0.024, 0.26, 6), LEAF, [0.15, 0.13, 0.08], [0.35, 0, -0.35]);
+  add(g, new THREE.SphereGeometry(0.075, 10, 8), PETAL_PINK, [0.19, 0.28, 0.11], [0, 0, 0], [1, 0.7, 1]);
   return g;
 }
 
-/** 9. 4-point sparkle for pop, hop and win bursts. */
+/** 13. 4-point sparkle for pop, hop and win bursts. */
 function makeSparkle() {
   const g = group();
   g.name = "Sparkle";
@@ -250,15 +437,19 @@ const models = {
   "cell-pad.glb": makeCellPad(),
   "mark-x.glb": makeMarkX(),
   "mark-o.glb": makeMarkO(),
-  "score-capsule.glb": makeScoreCapsule(),
+  "figurine.glb": makeFigurine(),
   "plant.glb": makePlant(),
+  "succulent.glb": makeSucculent(),
+  "bush.glb": makeBush(),
+  "fence.glb": makeFence(),
+  "fairy-lights.glb": makeFairyLights(),
   "stone.glb": makeStone(),
   "flower.glb": makeFlower(),
   "sparkle.glb": makeSparkle(),
 };
 
 await mkdir(OUT, { recursive: true });
-for (const old of ["socket.glb", "coin-sol.glb", "coin-tide.glb"]) {
+for (const old of ["socket.glb", "coin-sol.glb", "coin-tide.glb", "score-capsule.glb"]) {
   await unlink(resolve(OUT, old)).catch(() => undefined);
 }
 
