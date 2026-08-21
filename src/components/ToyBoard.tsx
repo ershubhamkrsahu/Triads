@@ -11,6 +11,7 @@ import {
   type Player,
 } from "@/lib/game";
 import {
+  GROUND_Y,
   MARK_Y,
   MODEL_FILES,
   PAD_Y,
@@ -63,20 +64,126 @@ type Particle = {
 
 type Models = Record<string, THREE.Group>;
 
-type ScoreCapsule = {
-  capsule: THREE.Group;
+type ScoreFigurine = {
+  group: THREE.Group;
   sprite: THREE.Sprite;
   texture: THREE.CanvasTexture;
   shown: number;
   displayed: number;
   bumpAt: number;
+  phase: number;
+  spriteBaseY: number;
+};
+
+type SwayProp = { group: THREE.Group; phase: number; amount: number };
+
+type FairyProp = {
+  materials: THREE.MeshStandardMaterial[];
+  glows: THREE.Sprite[];
+  phase: number;
+};
+
+type PropKind = "plant" | "succulent" | "bush" | "flower" | "stone" | "fence" | "fairy";
+
+type PropEntry = {
+  kind: PropKind;
+  u: number;
+  v: number;
+  s?: number;
+  rot?: number;
 };
 
 const ELEVATION = (60 * Math.PI) / 180;
 const BASE_AZIMUTH = Math.PI / 4;
-const CAMERA_DISTANCE = 26;
-const CAMERA_TARGET = new THREE.Vector3(0, 0.35, 0);
+const CAMERA_DISTANCE = 30;
+const CAMERA_TARGET = new THREE.Vector3(0, -0.2, 0);
 const HALF_PI = Math.PI / 2;
+const ROT_U = Math.PI / 4;
+
+/** Ground-plane screen coordinates (u = right, v = away from camera) → world x/z. */
+function groundToWorld(u: number, v: number): [number, number] {
+  const k = Math.SQRT1_2;
+  return [(u - v) * k, (-u - v) * k];
+}
+
+/** Curated garden layout in default-view ground coordinates. */
+const PROP_LAYOUT: PropEntry[] = [
+  // Low wooden fences framing the back of the garden
+  { kind: "fence", u: -4.35, v: 4.78, rot: 0.05 },
+  { kind: "fence", u: -2.16, v: 5.02, rot: 0.02 },
+  { kind: "fence", u: 2.16, v: 5.02, rot: -0.02 },
+  { kind: "fence", u: 4.35, v: 4.78, rot: -0.05 },
+  { kind: "fence", u: -4.7, v: -4.3, rot: 0.85, s: 0.92 },
+  { kind: "fence", u: 4.7, v: -4.3, rot: -0.85, s: 0.92 },
+  // Fairy light strings
+  { kind: "fairy", u: 0, v: 4.42, rot: 0, s: 1.05 },
+  { kind: "fairy", u: -4.3, v: 3.75, rot: -0.5, s: 0.82 },
+  { kind: "fairy", u: 4.3, v: 3.75, rot: 0.5, s: 0.82 },
+
+  // Potted succulents
+  { kind: "succulent", u: 3.3, v: 3.3, s: 1.22 },
+  { kind: "succulent", u: -3.3, v: -3.3, s: 1.22 },
+  { kind: "succulent", u: -5.35, v: 2.95, s: 0.88 },
+  { kind: "succulent", u: 5.35, v: 2.95, s: 0.88 },
+  // Leafy potted plants
+  { kind: "plant", u: -4.3, v: 1.3, s: 1.04 },
+  { kind: "plant", u: 4.3, v: -1.3, s: 1.04 },
+  { kind: "plant", u: -5.6, v: 0.3, s: 1.22 },
+  { kind: "plant", u: 5.6, v: -0.3, s: 1.22 },
+  { kind: "plant", u: 5.95, v: 1.55, s: 1.12 },
+  { kind: "plant", u: -5.95, v: -1.55, s: 1.12 },
+  // Rounded bushes
+  { kind: "bush", u: -4.95, v: 3.55, s: 0.92 },
+  { kind: "bush", u: 4.95, v: 3.55, s: 0.92 },
+  { kind: "bush", u: -4.95, v: -3.55, s: 0.92 },
+  { kind: "bush", u: 4.95, v: -3.55, s: 0.92 },
+  { kind: "bush", u: -3.75, v: 4.55, s: 0.78 },
+  { kind: "bush", u: 3.75, v: 4.55, s: 0.78 },
+  { kind: "bush", u: -6.35, v: 2.5, s: 1.12 },
+  { kind: "bush", u: 6.35, v: 2.5, s: 1.12 },
+  { kind: "bush", u: -6.35, v: -2.5, s: 1.12 },
+  { kind: "bush", u: 6.35, v: -2.5, s: 1.12 },
+  { kind: "bush", u: -1.9, v: 6.0, s: 1.05 },
+  { kind: "bush", u: 1.9, v: 6.0, s: 1.05 },
+  // Tiny pink flowers
+  { kind: "flower", u: -4.1, v: 4.2, s: 1.0 },
+  { kind: "flower", u: -4.35, v: 2.15, s: 0.95 },
+  { kind: "flower", u: -2.1, v: 4.4, s: 0.9 },
+  { kind: "flower", u: -1.9, v: 3.86, s: 0.8 },
+  { kind: "flower", u: 4.1, v: 4.2, s: 1.0 },
+  { kind: "flower", u: 4.35, v: 2.15, s: 0.95 },
+  { kind: "flower", u: 2.1, v: 4.4, s: 0.9 },
+  { kind: "flower", u: 1.9, v: 3.86, s: 0.8 },
+  { kind: "flower", u: -4.1, v: -4.2, s: 1.0 },
+  { kind: "flower", u: -4.35, v: -2.15, s: 0.95 },
+  { kind: "flower", u: -2.1, v: -4.4, s: 0.9 },
+  { kind: "flower", u: -2.25, v: -3.85, s: 0.8 },
+  { kind: "flower", u: 4.1, v: -4.2, s: 1.0 },
+  { kind: "flower", u: 4.35, v: -2.15, s: 0.95 },
+  { kind: "flower", u: 2.1, v: -4.4, s: 0.9 },
+  { kind: "flower", u: 2.25, v: -3.85, s: 0.8 },
+  { kind: "flower", u: -1.0, v: 4.88, s: 0.85 },
+  { kind: "flower", u: 1.0, v: 4.88, s: 0.85 },
+  { kind: "flower", u: -5.65, v: 2.5, s: 1.0 },
+  { kind: "flower", u: 5.65, v: -2.5, s: 1.0 },
+  { kind: "flower", u: -5.65, v: -1.2, s: 0.95 },
+  { kind: "flower", u: 5.65, v: 1.2, s: 0.95 },
+  { kind: "flower", u: -2.75, v: 5.72, s: 1.0 },
+  { kind: "flower", u: 2.75, v: 5.72, s: 1.0 },
+  { kind: "flower", u: -5.4, v: -4.1, s: 0.95 },
+  { kind: "flower", u: 5.4, v: -4.1, s: 0.95 },
+  // Smooth garden stones
+  { kind: "stone", u: 2.75, v: 3.98, s: 0.9 },
+  { kind: "stone", u: -2.75, v: -3.98, s: 0.9 },
+  { kind: "stone", u: 5.2, v: 0.6, s: 0.9 },
+  { kind: "stone", u: -5.2, v: -0.6, s: 0.9 },
+  { kind: "stone", u: -1.45, v: 4.52, s: 0.78 },
+  { kind: "stone", u: 1.45, v: -4.52, s: 0.78 },
+  { kind: "stone", u: 2.3, v: 5.65, s: 1.0 },
+  { kind: "stone", u: -2.3, v: -5.65, s: 1.0 },
+  { kind: "stone", u: 5.75, v: 3.1, s: 1.0 },
+  { kind: "stone", u: -5.75, v: -3.1, s: 1.0 },
+];
 
 function cloneModel(template: THREE.Object3D): THREE.Group {
   const clone = template.clone(true);
@@ -100,6 +207,21 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
             metalness: 0.08,
             clearcoat: 1,
             clearcoatRoughness: 0.06,
+          });
+          physical.userData.baseOpacity = physical.opacity;
+          physical.userData.baseColor = physical.color.clone();
+          physical.userData.baseEmissiveIntensity = 0;
+          cached = physical;
+        } else if (mat.name === "pink") {
+          const physical = new THREE.MeshPhysicalMaterial({
+            color: (cached as THREE.MeshStandardMaterial).color.clone(),
+            roughness: 0.34,
+            metalness: 0,
+            clearcoat: 0.55,
+            clearcoatRoughness: 0.3,
+            sheen: 0.6,
+            sheenRoughness: 0.5,
+            sheenColor: new THREE.Color(0xffc3da),
           });
           physical.userData.baseOpacity = physical.opacity;
           physical.userData.baseColor = physical.color.clone();
@@ -167,21 +289,57 @@ function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
   const ctx = canvas.getContext("2d");
   if (ctx) {
     ctx.clearRect(0, 0, 256, 256);
-    ctx.fillStyle = accent;
+    // Soft drop shadow behind the badge
+    ctx.save();
+    ctx.shadowColor = "rgba(24, 48, 32, 0.28)";
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 10;
+    ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.arc(128, 128, 88, 0, Math.PI * 2);
+    ctx.arc(128, 122, 94, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.stroke();
+    ctx.restore();
+    // White sticker rim
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(128, 122, 94, 0, Math.PI * 2);
+    ctx.fill();
+    // Accent face with a soft top sheen
+    const grad = ctx.createLinearGradient(0, 40, 0, 210);
+    grad.addColorStop(0, accent);
+    grad.addColorStop(1, accent);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(128, 122, 82, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.24)";
+    ctx.beginPath();
+    ctx.ellipse(112, 86, 52, 28, -0.35, 0, Math.PI * 2);
+    ctx.fill();
     ctx.font = "700 116px Fredoka, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#ffffff";
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.strokeText(String(value), 128, 138);
-    ctx.fillText(String(value), 128, 138);
+    ctx.fillText(String(value), 128, 132);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.userData.value = value;
+  return texture;
+}
+
+function makeGlowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255, 244, 196, 1)");
+    grad.addColorStop(0.3, "rgba(255, 214, 120, 0.62)");
+    grad.addColorStop(1, "rgba(255, 190, 80, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -213,7 +371,7 @@ export default function ToyBoard(props: BoardViewProps) {
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 100);
+    const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 120);
     let targetAzimuth = BASE_AZIMUTH + propsRef.current.viewAngle * HALF_PI;
     let azimuth = targetAzimuth;
     let targetZoom = 1;
@@ -224,67 +382,95 @@ export default function ToyBoard(props: BoardViewProps) {
       alpha: true,
       powerPreference: "high-performance",
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const compactDevice =
+      window.matchMedia("(max-width: 1080px)").matches ||
+      window.matchMedia("(pointer: coarse)").matches;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compactDevice ? 1.5 : 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.className = "board-canvas";
-    renderer.domElement.setAttribute("aria-label", "3D toy tic-tac-toe board");
+    renderer.domElement.setAttribute("aria-label", "3D garden game board");
     host.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x86c97e, 0.9));
-    const keyLight = new THREE.DirectionalLight(0xfff8ec, 2.05);
-    keyLight.position.set(7, 14, 7);
+    // Soft natural daylight
+    scene.add(new THREE.HemisphereLight(0xfffbf0, 0x8ccf84, 1.05));
+    const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.15);
+    keyLight.position.set(6.5, 14, 7.5);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.camera.left = -8;
-    keyLight.shadow.camera.right = 8;
-    keyLight.shadow.camera.top = 8;
-    keyLight.shadow.camera.bottom = -8;
+    keyLight.shadow.mapSize.set(compactDevice ? 1024 : 2048, compactDevice ? 1024 : 2048);
+    keyLight.shadow.camera.left = -11;
+    keyLight.shadow.camera.right = 11;
+    keyLight.shadow.camera.top = 11;
+    keyLight.shadow.camera.bottom = -11;
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 36;
-    keyLight.shadow.bias = -0.0006;
+    keyLight.shadow.camera.far = 40;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xd9f0ff, 0.7);
+    const fillLight = new THREE.DirectionalLight(0xd8ecff, 0.62);
     fillLight.position.set(-8, 9, -6);
     scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xfff0d2, 0.4);
+    rimLight.position.set(-2, 7, -10);
+    scene.add(rimLight);
 
     const worldRoot = new THREE.Group();
     const boardRoot = new THREE.Group();
     worldRoot.add(boardRoot);
     scene.add(worldRoot);
 
-    // Miniature green world island + scattered props
-    const island = new THREE.Mesh(
-      new THREE.CylinderGeometry(7.6, 7.2, 0.55, 56),
-      new THREE.MeshStandardMaterial({ color: PALETTE.grass, roughness: 0.92 })
-    );
-    island.position.y = -0.88;
-    island.receiveShadow = true;
-    worldRoot.add(island);
-    const islandRim = new THREE.Mesh(
-      new THREE.CylinderGeometry(7.72, 7.34, 0.18, 56),
-      new THREE.MeshStandardMaterial({ color: PALETTE.grassDeep, roughness: 0.95 })
-    );
-    islandRim.position.y = -1.18;
-    islandRim.receiveShadow = true;
-    worldRoot.add(islandRim);
+    // --- Lush miniature lawn ------------------------------------------------
+    const lawnMat = new THREE.MeshStandardMaterial({ color: PALETTE.grass, roughness: 0.94 });
+    const lawn = new THREE.Mesh(new THREE.CylinderGeometry(16, 15.6, 0.5, 72), lawnMat);
+    lawn.position.y = GROUND_Y - 0.25;
+    lawn.receiveShadow = true;
+    worldRoot.add(lawn);
 
-    // Cell pads & highlights
+    const lawnRimMat = new THREE.MeshStandardMaterial({ color: PALETTE.grassDeep, roughness: 0.96 });
+    const lawnRim = new THREE.Mesh(new THREE.CylinderGeometry(16.15, 15.75, 0.22, 72), lawnRimMat);
+    lawnRim.position.y = GROUND_Y - 0.58;
+    lawnRim.receiveShadow = true;
+    worldRoot.add(lawnRim);
+
+    const patchMaterials: THREE.MeshStandardMaterial[] = [];
+    const patchGeometry = new THREE.CircleGeometry(1, 44);
+    const patches: [number, number, number, number, string][] = [
+      [-9.5, -8.5, 5.6, 3.6, PALETTE.grassLight],
+      [9.0, 4.5, 5.2, 3.4, PALETTE.grassLight],
+      [8.0, -8.0, 4.6, 3.2, PALETTE.grassDeep],
+      [-7.0, 7.5, 4.8, 3.2, PALETTE.grassDeep],
+      [0.5, 10.0, 6.4, 2.8, PALETTE.grassLight],
+      [1.0, -10.5, 6.0, 2.8, PALETTE.grassDeep],
+    ];
+    for (const [u, v, rx, rz, color] of patches) {
+      const [x, z] = groundToWorld(u, v);
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.95, transparent: true, opacity: 0.85 });
+      patchMaterials.push(mat);
+      const patch = new THREE.Mesh(patchGeometry, mat);
+      patch.rotation.x = -Math.PI / 2;
+      patch.position.set(x, GROUND_Y + 0.004, z);
+      patch.scale.set(rx, rz, 1);
+      patch.receiveShadow = true;
+      worldRoot.add(patch);
+    }
+
+    // --- Cell pads & highlights --------------------------------------------
     const pads = new Map<Cell, THREE.Group>();
     const hoverRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.62, 0.038, 10, 32),
-      new THREE.MeshBasicMaterial({ color: PALETTE.yellow, transparent: true, opacity: 0.9 })
+      new THREE.TorusGeometry(0.64, 0.04, 10, 36),
+      new THREE.MeshBasicMaterial({ color: PALETTE.yellow, transparent: true, opacity: 0.92 })
     );
     hoverRing.rotation.x = -Math.PI / 2;
     hoverRing.visible = false;
     boardRoot.add(hoverRing);
 
     const selectedRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.64, 0.045, 10, 32),
+      new THREE.TorusGeometry(0.66, 0.048, 10, 36),
       new THREE.MeshBasicMaterial({ color: PALETTE.yellow, transparent: true, opacity: 0.95 })
     );
     selectedRing.rotation.x = -Math.PI / 2;
@@ -294,11 +480,11 @@ export default function ToyBoard(props: BoardViewProps) {
     const winRings: THREE.Mesh[] = [0, 1, 2].map(
       () =>
         new THREE.Mesh(
-          new THREE.TorusGeometry(0.7, 0.05, 10, 32),
+          new THREE.TorusGeometry(0.7, 0.052, 10, 36),
           new THREE.MeshBasicMaterial({
             color: PALETTE.yellow,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.88,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
           })
@@ -316,12 +502,12 @@ export default function ToyBoard(props: BoardViewProps) {
       depthWrite: false,
       colorWrite: false,
     });
-    const hitGeometry = new THREE.BoxGeometry(1.46, 0.8, 1.46);
+    const hitGeometry = new THREE.BoxGeometry(1.5, 0.9, 1.5);
     const hitBoxes: THREE.Mesh[] = [];
     for (let cell = 0; cell < 9; cell++) {
       const [x, , z] = cellWorldPosition(cell);
       const box = new THREE.Mesh(hitGeometry, hitMaterial);
-      box.position.set(x, 0.3, z);
+      box.position.set(x, 0.52, z);
       box.userData.cell = cell;
       boardRoot.add(box);
       hitBoxes.push(box);
@@ -334,9 +520,11 @@ export default function ToyBoard(props: BoardViewProps) {
     const marks = new Map<Cell, MarkEntry>();
     const leaving: LeavingMark[] = [];
     const particles: Particle[] = [];
-    const swayProps: { group: THREE.Group; phase: number }[] = [];
-    let scoreX: ScoreCapsule | null = null;
-    let scoreO: ScoreCapsule | null = null;
+    const swayProps: SwayProp[] = [];
+    const fairyProps: FairyProp[] = [];
+    let scoreX: ScoreFigurine | null = null;
+    let scoreO: ScoreFigurine | null = null;
+    let glowTexture: THREE.CanvasTexture | null = null;
 
     let hoveredCell: Cell | null = null;
     let shake: { cell: Cell; at: number } | null = null;
@@ -417,8 +605,15 @@ export default function ToyBoard(props: BoardViewProps) {
     };
 
     const updateCamera = (aspect: number) => {
-      const halfH = VIEW_SIZE / 2 / zoom;
-      const halfW = halfH * aspect;
+      let halfH = VIEW_SIZE / 2 / zoom;
+      let halfW = halfH * aspect;
+      // Keep the whole diamond board visible on narrow / portrait canvases.
+      const minHalfW = 5.5 / zoom;
+      if (halfW < minHalfW) {
+        const fit = minHalfW / halfW;
+        halfW = minHalfW;
+        halfH *= fit;
+      }
       camera.left = -halfW;
       camera.right = halfW;
       camera.top = halfH;
@@ -469,7 +664,7 @@ export default function ToyBoard(props: BoardViewProps) {
         const dy = e.clientY - dragStart.y;
         if (Math.hypot(dx, dy) > 7) {
           dragMoved = true;
-          azimuth = dragStart.azimuth + (dx / 220) * HALF_PI;
+          azimuth = dragStart.azimuth + (dx / 240) * HALF_PI;
           targetAzimuth = azimuth;
           if (hoveredCell !== null) {
             hoveredCell = null;
@@ -531,7 +726,7 @@ export default function ToyBoard(props: BoardViewProps) {
       },
     };
 
-    // --- Load toy-world GLB models ---------------------------------------
+    // --- Load miniature-garden GLB models ---------------------------------
     const loader = new GLTFLoader();
     Promise.all(
       MODEL_FILES.map(async (file) => {
@@ -542,6 +737,7 @@ export default function ToyBoard(props: BoardViewProps) {
       .then((entries) => {
         if (disposed) return;
         models = Object.fromEntries(entries) as Models;
+        glowTexture = makeGlowTexture();
 
         const board = cloneModel(models["board.glb"]);
         boardRoot.add(board);
@@ -557,7 +753,7 @@ export default function ToyBoard(props: BoardViewProps) {
         ghostX = cloneModel(models["mark-x.glb"]);
         ghostO = cloneModel(models["mark-o.glb"]);
         for (const ghost of [ghostX, ghostO]) {
-          setGroupOpacity(ghost, 0.48);
+          setGroupOpacity(ghost, 0.46);
           eachMaterial(ghost, (mat) => {
             mat.depthWrite = false;
             mat.transparent = true;
@@ -566,60 +762,101 @@ export default function ToyBoard(props: BoardViewProps) {
           boardRoot.add(ghost);
         }
 
-        // Floating score capsules
-        const makeScore = (x: number, color: string, accent: string) => {
-          const capsule = cloneModel(models!["score-capsule.glb"]);
-          capsule.position.set(x, 1.35, -0.9);
-          capsule.scale.setScalar(0.92);
-          eachMaterial(capsule, (mat) => {
-            if (mat.name === "white") (mat as THREE.MeshStandardMaterial).color.set(color);
+        // Scorekeeper mascots (blue upper-left, pink lower-right)
+        const makeScoreFigurine = (
+          u: number,
+          v: number,
+          primary: string,
+          foot: string,
+          belly: string,
+          accent: string,
+          phase: number
+        ): ScoreFigurine => {
+          const [x, z] = groundToWorld(u, v);
+          const group = cloneModel(models!["figurine.glb"]);
+          eachMaterial(group, (mat) => {
+            if (!(mat instanceof THREE.MeshStandardMaterial)) return;
+            if (mat.name === "body") mat.color.set(primary);
+            else if (mat.name === "foot") mat.color.set(foot);
+            else if (mat.name === "belly") mat.color.set(belly);
           });
-          worldRoot.add(capsule);
-          const initial = makeNumberTexture(0, accent);
+          group.position.set(x, GROUND_Y, z);
+          group.scale.setScalar(1.04);
+          worldRoot.add(group);
+
+          const texture = makeNumberTexture(0, accent);
           const sprite = new THREE.Sprite(
-            new THREE.SpriteMaterial({ map: initial, transparent: true, depthTest: false })
+            new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false })
           );
-          sprite.scale.setScalar(0.66);
-          sprite.position.set(x, 1.4, -0.55);
+          const spriteBaseY = GROUND_Y + 2.02;
+          sprite.position.set(x, spriteBaseY, z);
+          sprite.scale.setScalar(0.68);
           worldRoot.add(sprite);
           return {
-            capsule,
+            group,
             sprite,
-            texture: initial,
+            texture,
             shown: 0,
             displayed: 0,
             bumpAt: -10,
+            phase,
+            spriteBaseY,
           };
         };
-        scoreX = makeScore(-4.45, PALETTE.blue, PALETTE.blue);
-        scoreO = makeScore(4.45, PALETTE.pink, PALETTE.pink);
+        scoreX = makeScoreFigurine(-3.05, 3.05, "#3b82ff", "#1d55c9", "#fff6e8", "#2e7bff", 0);
+        scoreO = makeScoreFigurine(3.05, -3.05, "#ff6fa5", "#d94480", "#fff6f0", "#ff5f9c", 1.7);
 
-        // Miniature plants, stones and flowers around the board
-        const propLayout: [string, number, number, number][] = [
-          ["plant", -5.3, -3.7, 1.05],
-          ["plant", 5.4, -3.2, 0.92],
-          ["plant", -4.9, 4.3, 0.85],
-          ["plant", 4.8, 4.5, 1.1],
-          ["plant", 0.6, -5.6, 0.8],
-          ["plant", -6.2, 0.7, 0.95],
-          ["stone", -4.1, -4.8, 1],
-          ["stone", 5.9, 0.9, 0.85],
-          ["stone", 2.4, 5.4, 1.1],
-          ["stone", -5.8, 2.8, 0.9],
-          ["flower", -3.2, -5.0, 1],
-          ["flower", 3.9, -4.7, 0.9],
-          ["flower", 6.0, 3.1, 1.05],
-          ["flower", -2.1, 5.5, 0.95],
-          ["flower", 6.3, -1.8, 0.85],
-        ];
-        for (const [kind, x, z, scale] of propLayout) {
-          const prop = cloneModel(models![`${kind}.glb`]);
-          prop.position.set(x, -0.6, z);
-          prop.rotation.y = (x + z) * 0.5;
+        // Garden props
+        for (const entry of PROP_LAYOUT) {
+          const file = entry.kind === "fairy" ? "fairy-lights.glb" : `${entry.kind}.glb`;
+          const template = models[file];
+          if (!template) continue;
+          const prop = cloneModel(template);
+          const [x, z] = groundToWorld(entry.u, entry.v);
+          const scale = entry.s ?? 1;
           prop.scale.setScalar(scale);
+          prop.position.set(x, GROUND_Y, z);
+          if (entry.kind === "fence" || entry.kind === "fairy") {
+            prop.rotation.y = ROT_U + (entry.rot ?? 0);
+          } else {
+            prop.rotation.y = (entry.u + entry.v) * 0.7;
+          }
           worldRoot.add(prop);
-          if (kind === "plant" || kind === "flower") {
-            swayProps.push({ group: prop, phase: x * 0.7 + z * 0.4 });
+
+          if (entry.kind === "fairy") {
+            const materials: THREE.MeshStandardMaterial[] = [];
+            const glows: THREE.Sprite[] = [];
+            const bulbMeshes: THREE.Mesh[] = [];
+            prop.traverse((obj) => {
+              if (!(obj instanceof THREE.Mesh)) return;
+              const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const mat of list) {
+                if (mat.name === "bulb" && mat instanceof THREE.MeshStandardMaterial) {
+                  if (!materials.includes(mat)) materials.push(mat);
+                  bulbMeshes.push(obj);
+                }
+              }
+            });
+            for (const bulb of bulbMeshes) {
+              const glow = new THREE.Sprite(
+                new THREE.SpriteMaterial({
+                  map: glowTexture,
+                  transparent: true,
+                  opacity: 0.6,
+                  blending: THREE.AdditiveBlending,
+                  depthWrite: false,
+                })
+              );
+              glow.position.copy(bulb.position).add(new THREE.Vector3(0, 0.02, 0));
+              glow.scale.setScalar(0.95);
+              prop.add(glow);
+              glows.push(glow);
+            }
+            fairyProps.push({ materials, glows, phase: entry.u * 0.9 + entry.v * 0.4 });
+          } else if (entry.kind !== "fence" && entry.kind !== "stone") {
+            const amount =
+              entry.kind === "flower" ? 0.07 : entry.kind === "plant" ? 0.045 : entry.kind === "succulent" ? 0.028 : 0.02;
+            swayProps.push({ group: prop, phase: entry.u * 0.7 + entry.v * 0.4, amount });
           }
         }
 
@@ -630,7 +867,7 @@ export default function ToyBoard(props: BoardViewProps) {
         sparkleGeometry = firstSparkle;
         if (sparkleGeometry) {
           const colors = [PALETTE.yellow, PALETTE.white, PALETTE.blue, PALETTE.pink];
-          for (let i = 0; i < 64; i++) {
+          for (let i = 0; i < 72; i++) {
             const mesh = new THREE.Mesh(
               sparkleGeometry,
               new THREE.MeshBasicMaterial({
@@ -659,7 +896,7 @@ export default function ToyBoard(props: BoardViewProps) {
         if (!disposed) setLoadError(true);
       });
 
-    // --- Frame loop ------------------------------------------------------
+    // --- Frame loop --------------------------------------------------------
     let lastFrame = performance.now() / 1000;
 
     const tick = () => {
@@ -691,8 +928,8 @@ export default function ToyBoard(props: BoardViewProps) {
         lastWinKey = winKey;
         winAt = now;
         const center = new THREE.Vector3(0, 0.7, 0);
-        burst(center, 26, PALETTE.yellow, now);
-        burst(center, 18, p.winner === 1 ? PALETTE.blue : PALETTE.pink, now);
+        burst(center, 28, PALETTE.yellow, now);
+        burst(center, 20, p.winner === 1 ? PALETTE.blue : PALETTE.pink, now);
       }
       if (!p.winningLine) lastWinKey = "";
       if (p.draw && !lastDraw) drawAt = now;
@@ -855,28 +1092,41 @@ export default function ToyBoard(props: BoardViewProps) {
         (particle.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
       }
 
-      // Gentle sway of miniature plants and flowers
+      // Gentle sway of garden plants and flowers
       if (!reducedMotion) {
         for (const prop of swayProps) {
-          prop.group.rotation.z = Math.sin(now * 1.6 + prop.phase) * 0.06;
+          prop.group.rotation.z = Math.sin(now * 1.6 + prop.phase) * prop.amount;
+        }
+        for (const fairy of fairyProps) {
+          const pulse = 0.5 + Math.sin(now * 2.1 + fairy.phase) * 0.5;
+          for (const mat of fairy.materials) mat.emissiveIntensity = 1.25 + pulse * 0.75;
+          for (const glow of fairy.glows) {
+            (glow.material as THREE.SpriteMaterial).opacity = 0.44 + pulse * 0.3;
+          }
         }
       }
 
       // Hover & selection & win rings
-      if (p.canInteract && hoveredCell !== null && !p.winner && !p.draw) {
+      if (
+        p.canInteract &&
+        hoveredCell !== null &&
+        !p.winner &&
+        !p.draw &&
+        (p.board[hoveredCell] === 0 || (p.phase === "select" && p.board[hoveredCell] === p.turn))
+      ) {
         const [hx, , hz] = cellWorldPosition(hoveredCell);
         const canPlace =
           p.board[hoveredCell] === 0 &&
           (p.phase === "place" || (p.phase === "target" && p.selected !== null));
         hoverRing.visible = true;
-        hoverRing.position.set(hx, 0.22, hz);
+        hoverRing.position.set(hx, 0.43, hz);
         hoverRing.scale.setScalar(reducedMotion ? 1 : 1 + Math.sin(now * 6) * 0.04);
         if (canPlace && ghostX && ghostO) {
           ghostX.visible = p.turn === 1;
           ghostO.visible = p.turn === 2;
           const ghost = p.turn === 1 ? ghostX : ghostO;
           const bob = reducedMotion ? 0 : Math.sin(now * 4) * 0.05;
-          ghost.position.set(hx, 0.3 + bob, hz);
+          ghost.position.set(hx, 0.4 + bob, hz);
           ghost.rotation.z = reducedMotion ? 0 : Math.sin(now * 3) * 0.07;
         } else {
           if (ghostX) ghostX.visible = false;
@@ -891,7 +1141,7 @@ export default function ToyBoard(props: BoardViewProps) {
       if (p.phase === "target" && p.selected !== null) {
         const [sx, , sz] = cellWorldPosition(p.selected);
         selectedRing.visible = true;
-        selectedRing.position.set(sx, 0.22, sz);
+        selectedRing.position.set(sx, 0.43, sz);
         (selectedRing.material as THREE.MeshBasicMaterial).color.set(
           p.turn === 1 ? PALETTE.blue : PALETTE.pink
         );
@@ -903,7 +1153,7 @@ export default function ToyBoard(props: BoardViewProps) {
         p.winningLine.forEach((cell, idx) => {
           const [wx, , wz] = cellWorldPosition(cell);
           const ring = winRings[idx];
-          ring.position.set(wx, 0.22, wz);
+          ring.position.set(wx, 0.43, wz);
           (ring.material as THREE.MeshBasicMaterial).color.set(
             p.winner === 1 ? PALETTE.blueGlow : PALETTE.pinkGlow
           );
@@ -924,11 +1174,15 @@ export default function ToyBoard(props: BoardViewProps) {
           : 0;
       boardRoot.rotation.z = wobble;
       boardRoot.rotation.x = wobble * 0.6;
-      boardRoot.scale.setScalar(1 + celebration + (rippleElapsed < 0.6 ? Math.sin(rippleElapsed * 10) * Math.exp(-rippleElapsed * 4) * 0.025 : 0));
+      boardRoot.scale.setScalar(
+        1 +
+          celebration +
+          (rippleElapsed < 0.6 ? Math.sin(rippleElapsed * 10) * Math.exp(-rippleElapsed * 4) * 0.025 : 0)
+      );
 
-      // Floating score capsules + count-up numbers
+      // Scorekeeper mascots: count up, jump for joy, face the camera
       const updateScore = (
-        entry: ScoreCapsule | null,
+        entry: ScoreFigurine | null,
         target: number,
         accent: string,
         phaseOffset: number
@@ -941,25 +1195,24 @@ export default function ToyBoard(props: BoardViewProps) {
         const currentInt = Number(entry.texture.userData.value ?? -1);
         if (displayedInt !== currentInt) {
           const nextTexture = makeNumberTexture(displayedInt, accent);
-          nextTexture.userData.value = displayedInt;
           (entry.sprite.material as THREE.SpriteMaterial).map = nextTexture;
           (entry.sprite.material as THREE.SpriteMaterial).needsUpdate = true;
           entry.texture.dispose();
           entry.texture = nextTexture;
         }
-        const bumpElapsed = Math.max(0, now - entry.bumpAt);
-        const bump = reducedMotion
-          ? 0
-          : bumpElapsed < 0.55
-            ? Math.sin((bumpElapsed / 0.55) * Math.PI) * 0.16
-            : 0;
-        entry.capsule.scale.setScalar(0.92 + bump);
-        entry.capsule.position.y =
-          1.35 + (reducedMotion ? 0 : Math.sin(now * 1.9 + phaseOffset) * 0.09);
-        entry.sprite.position.y = entry.capsule.position.y + 0.05;
+        const bumpElapsed = now - entry.bumpAt;
+        const progress = reducedMotion ? 1 : Math.min(1, bumpElapsed / 0.62);
+        const jump = progress < 1 ? Math.sin(progress * Math.PI) * 0.55 : 0;
+        const squash = progress < 1 ? Math.sin(progress * Math.PI * 2) * 0.08 : 0;
+        const idle = reducedMotion ? 0 : Math.sin(now * 2.1 + phaseOffset) * 0.018;
+        entry.group.position.y = GROUND_Y + jump;
+        entry.group.scale.set(1.04 * (1 - squash), 1.04 * (1 + idle + squash), 1.04 * (1 - squash));
+        entry.group.rotation.y = azimuth + (progress < 1 ? Math.sin(progress * Math.PI) * 0.9 : 0);
+        entry.sprite.position.y = entry.spriteBaseY + jump + idle * 0.5;
+        entry.sprite.scale.setScalar(0.68 + (progress < 1 ? Math.sin(progress * Math.PI) * 0.08 : 0));
       };
-      updateScore(scoreX, p.score.x, PALETTE.blue, 0);
-      updateScore(scoreO, p.score.o, PALETTE.pink, 1.4);
+      updateScore(scoreX, p.score.x, PALETTE.blue, 0.2);
+      updateScore(scoreO, p.score.o, PALETTE.pink, 1.7);
 
       renderer.render(scene, camera);
     };
@@ -978,10 +1231,12 @@ export default function ToyBoard(props: BoardViewProps) {
       apiRef.current = null;
       hitGeometry.dispose();
       hitMaterial.dispose();
-      island.geometry.dispose();
-      (island.material as THREE.Material).dispose();
-      islandRim.geometry.dispose();
-      (islandRim.material as THREE.Material).dispose();
+      lawn.geometry.dispose();
+      lawnMat.dispose();
+      lawnRim.geometry.dispose();
+      lawnRimMat.dispose();
+      patchGeometry.dispose();
+      patchMaterials.forEach((m) => m.dispose());
       for (const ring of [hoverRing, selectedRing, ...winRings]) {
         ring.geometry.dispose();
         (ring.material as THREE.Material).dispose();
@@ -989,6 +1244,7 @@ export default function ToyBoard(props: BoardViewProps) {
       particles.forEach((pt) => (pt.mesh.material as THREE.Material).dispose());
       scoreX?.texture.dispose();
       scoreO?.texture.dispose();
+      glowTexture?.dispose();
       renderer.dispose();
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
     };
@@ -1002,7 +1258,7 @@ export default function ToyBoard(props: BoardViewProps) {
     <div className="board-host" ref={hostRef}>
       {loadError && (
         <div className="board-error" role="alert">
-          Could not load the 3D toy models. Refresh to try again.
+          Could not load the 3D garden models. Refresh to try again.
         </div>
       )}
     </div>
