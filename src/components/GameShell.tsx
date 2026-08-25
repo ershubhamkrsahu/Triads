@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ToyBoard from "./ToyBoard";
 import OnlinePanel from "./OnlinePanel";
 import { useOnlineRoom } from "@/hooks/useOnlineRoom";
@@ -22,34 +22,90 @@ import {
 } from "@/lib/game";
 
 type Mode = "local" | "ai" | "online";
+type Tab = "play" | "rules" | "leaderboard";
+type Chime = "place" | "invalid" | "win" | "restart";
 
 const PLAYER_NAME: Record<Player, string> = { 1: "X", 2: "O" };
 const PLAYER_CLASS: Record<Player, string> = { 1: "blue", 2: "pink" };
 
-function CoinPip({ player, active, selected }: { player: Player; active: boolean; selected?: boolean }) {
+function IconUndo({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8.5 5 4 9.5 8.5 14" />
+      <path d="M4 9.5h9.6a5.4 5.4 0 0 1 0 10.8H10" />
+    </svg>
+  );
+}
+
+function IconRedo({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M15.5 5 20 9.5 15.5 14" />
+      <path d="M20 9.5h-9.6a5.4 5.4 0 0 0 0 10.8H14" />
+    </svg>
+  );
+}
+
+function IconRotate({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+      <path d="M21 3.5V9h-5.5" />
+    </svg>
+  );
+}
+
+function IconCheck({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m5 12.6 4.2 4.2L19 7.2" />
+    </svg>
+  );
+}
+
+function PlayerAvatar({ player }: { player: Player }) {
+  return (
+    <span className={`player-avatar player-avatar--${PLAYER_CLASS[player]}`} aria-hidden="true">
+      {player === 1 ? (
+        <svg viewBox="0 0 24 24" fill="none">
+          <path d="M12 5.5v13M5.5 12h13" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="6.2" stroke="#fff" strokeWidth="4" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function PieceBadge({ player, filled, selected }: { player: Player; filled: boolean; selected?: boolean }) {
   return (
     <span
-      className={`coin-pip coin-pip--${PLAYER_CLASS[player]}${active ? " is-filled" : ""}${selected ? " is-selected" : ""}`}
+      className={`piece-badge piece-badge--${PLAYER_CLASS[player]}${filled ? " is-filled" : ""}${selected ? " is-selected" : ""}`}
       aria-hidden="true"
     >
-      <span className="coin-pip__emblem">{player === 1 ? "×" : "○"}</span>
+      {player === 1 ? "+" : "O"}
     </span>
   );
 }
 
 export default function GameShell() {
   const [state, setState] = useState<GameState>(initialState);
+  const [redoStack, setRedoStack] = useState<GameState[]>([]);
   const [mode, setMode] = useState<Mode>("local");
   const [difficulty, setDifficulty] = useState<Difficulty>("sharp");
   const [viewAngle, setViewAngle] = useState(0);
-  const [hoveredCell, setHoveredCell] = useState<Cell | null>(null);
-  const [rulesOpen, setRulesOpen] = useState(false);
+  const [, setHoveredCell] = useState<Cell | null>(null);
+  const [activeTab, setActiveTab] = useState<Tab>("play");
   const [selectedPick, setSelectedPick] = useState<{ cell: Cell; moveCount: number; round: number } | null>(null);
   const [invalidSignal, setInvalidSignal] = useState(0);
   const [invalidCell, setInvalidCell] = useState<Cell | null>(null);
   const [restartSignal, setRestartSignal] = useState(0);
   const [localRound, setLocalRound] = useState(0);
   const [wins, setWins] = useState<Record<string, Player>>({});
+  const [soundOn, setSoundOn] = useState(true);
+  const audioRef = useRef<AudioContext | null>(null);
   const handleInviteJoined = useCallback(() => setMode("online"), []);
   const online = useOnlineRoom({ onInviteJoined: handleInviteJoined });
 
@@ -74,6 +130,8 @@ export default function GameShell() {
   const tideName = mode === "online" ? (online.snapshot?.seats[2]?.name ?? "O") : "O";
 
   const myCoins = mySeat === 1 ? solCoins : tideCoins;
+  const turnCoins = displayState.turn === 1 ? solCoins : tideCoins;
+  const basePhase: Phase = displayState.phase;
   const effectivePhase: Phase =
     mode === "online" && mySeat !== null
       ? myCoins.length < COINS_PER_PLAYER
@@ -81,7 +139,9 @@ export default function GameShell() {
         : localSelected !== null
           ? "target"
           : "select"
-      : displayState.phase;
+      : basePhase === "place" && turnCoins.length >= COINS_PER_PLAYER
+        ? "select"
+        : basePhase;
   const effectiveSelected = mode === "online" ? localSelected : displayState.selected;
 
   const canPlayOnline =
@@ -93,23 +153,120 @@ export default function GameShell() {
     !displayState.draw &&
     !online.busy;
 
+  const isAiThinking = mode === "ai" && state.turn === 2 && !state.winner && !state.draw;
+  const canUndo = mode !== "online" && state.history.length > 0 && !isAiThinking;
+  const canRedo = mode !== "online" && redoStack.length > 0 && !isAiThinking;
+
   // Score tally: count each finished round once, keyed by mode/room/round.
   const gameKey =
     mode === "online" && online.snapshot
       ? `${online.snapshot.code}-${online.snapshot.round}`
       : `${mode}-${localRound}`;
-  useEffect(() => {
-    const winner = displayState.winner;
-    if (!winner || wins[gameKey]) return;
-    queueMicrotask(() => {
-      setWins((prev) => (prev[gameKey] ? prev : { ...prev, [gameKey]: winner }));
-    });
-  }, [displayState.winner, gameKey, wins]);
+  const winChimeKeyRef = useRef("");
 
   const score = useMemo(() => {
     const values = Object.values(wins);
     return { x: values.filter((p) => p === 1).length, o: values.filter((p) => p === 2).length };
   }, [wins]);
+
+  const leaderboard = useMemo(() => {
+    const stats = { localX: 0, localO: 0, aiYou: 0, aiBot: 0, onlineX: 0, onlineO: 0, total: 0 };
+    for (const [key, winner] of Object.entries(wins)) {
+      if (key.startsWith("local-")) {
+        if (winner === 1) stats.localX += 1;
+        else stats.localO += 1;
+      } else if (key.startsWith("ai-")) {
+        if (winner === 1) stats.aiYou += 1;
+        else stats.aiBot += 1;
+      } else {
+        if (winner === 1) stats.onlineX += 1;
+        else stats.onlineO += 1;
+      }
+      stats.total += 1;
+    }
+    return stats;
+  }, [wins]);
+
+  const playChime = useCallback(
+    (kind: Chime) => {
+      if (!soundOn || typeof window === "undefined") return;
+      try {
+        const Ctor =
+          window.AudioContext ??
+          (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!Ctor) return;
+        if (!audioRef.current) audioRef.current = new Ctor();
+        const ctx = audioRef.current;
+        if (ctx.state === "suspended") void ctx.resume();
+        const start = ctx.currentTime + 0.01;
+        const notes: Array<[number, number, number, OscillatorType, number]> =
+          kind === "win"
+            ? [
+                [523.25, 0, 0.18, "sine", 0.055],
+                [659.25, 0.11, 0.18, "sine", 0.055],
+                [783.99, 0.22, 0.2, "sine", 0.055],
+                [1046.5, 0.34, 0.34, "sine", 0.05],
+              ]
+            : kind === "invalid"
+              ? [
+                  [164.8, 0, 0.16, "triangle", 0.05],
+                  [138.6, 0.09, 0.18, "triangle", 0.045],
+                ]
+              : kind === "restart"
+                ? [
+                    [392, 0, 0.1, "sine", 0.04],
+                    [523.25, 0.07, 0.14, "sine", 0.045],
+                  ]
+                : [
+                    [587.33, 0, 0.1, "sine", 0.045],
+                    [880, 0.06, 0.14, "sine", 0.035],
+                  ];
+        for (const [freq, offset, dur, wave, peak] of notes) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = wave;
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.0001, start + offset);
+          gain.gain.exponentialRampToValueAtTime(peak, start + offset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(start + offset);
+          osc.stop(start + offset + dur + 0.03);
+        }
+      } catch {
+        // Audio is optional; ignore unavailable contexts.
+      }
+    },
+    [soundOn]
+  );
+
+  // Count finished rounds once and play a win chime for new wins.
+  useEffect(() => {
+    const winner = displayState.winner;
+    if (winner && !wins[gameKey]) {
+      queueMicrotask(() => {
+        setWins((prev) => (prev[gameKey] ? prev : { ...prev, [gameKey]: winner }));
+      });
+    }
+    if (winner && displayState.winningLine) {
+      const key = `${gameKey}-${displayState.moveCount}`;
+      if (winChimeKeyRef.current !== key) {
+        winChimeKeyRef.current = key;
+        playChime("win");
+      }
+    } else if (!winner) {
+      winChimeKeyRef.current = "";
+    }
+  }, [displayState.winner, displayState.winningLine, displayState.moveCount, gameKey, wins, playChime]);
+
+  // Soft placement pop whenever a new move appears on the board.
+  const prevMoveCountRef = useRef(displayState.moveCount);
+  useEffect(() => {
+    const previous = prevMoveCountRef.current;
+    prevMoveCountRef.current = displayState.moveCount;
+    if (displayState.moveCount > previous) playChime("place");
+  }, [displayState.moveCount, playChime]);
 
   useEffect(() => {
     if (mode === "online" && online.snapshot?.round) {
@@ -117,10 +274,14 @@ export default function GameShell() {
     }
   }, [mode, online.snapshot?.round]);
 
-  const rejectCell = useCallback((cell: Cell) => {
-    setInvalidCell(cell);
-    setInvalidSignal((s) => s + 1);
-  }, []);
+  const rejectCell = useCallback(
+    (cell: Cell) => {
+      setInvalidCell(cell);
+      setInvalidSignal((s) => s + 1);
+      playChime("invalid");
+    },
+    [playChime]
+  );
 
   const handleCellClick = useCallback(
     (cell: Cell) => {
@@ -130,6 +291,7 @@ export default function GameShell() {
           rejectCell(cell);
           return;
         }
+        setRedoStack([]);
         setState(next);
         return;
       }
@@ -161,34 +323,70 @@ export default function GameShell() {
   );
 
   const handleUndo = useCallback(() => {
-    if (mode === "online") return;
-    setState((prev) => {
-      if (prev.history.length === 0) return prev;
-      if (mode === "ai" && prev.turn === 1 && prev.history.length >= 2) {
-        return undoState(undoState(prev));
-      }
-      return undoState(prev);
-    });
-  }, [mode]);
+    if (mode === "online" || state.history.length === 0 || isAiThinking) return;
+    const steps = mode === "ai" && state.turn === 1 && state.history.length >= 2 ? 2 : 1;
+    let current = state;
+    const removed: GameState[] = [];
+    for (let i = 0; i < steps; i++) {
+      const previous = undoState(current);
+      if (previous === current) break;
+      removed.push(current);
+      current = previous;
+    }
+    if (removed.length === 0) return;
+    setState(current);
+    setSelectedPick(null);
+    setRedoStack((stack) => [...stack, ...removed]);
+  }, [mode, state, isAiThinking]);
+
+  const handleRedo = useCallback(() => {
+    if (mode === "online" || redoStack.length === 0 || isAiThinking) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack(redoStack.slice(0, -1));
+    setState(next);
+    setSelectedPick(null);
+  }, [mode, redoStack, isAiThinking]);
+
+  const rotateView = useCallback(() => setViewAngle((a) => (a + 1) % 4), []);
+  const toggleSound = useCallback(() => setSoundOn((on) => !on), []);
 
   const handleReset = useCallback(() => {
     setState(initialState());
+    setRedoStack([]);
     setSelectedPick(null);
     setHoveredCell(null);
     setLocalRound((r) => r + 1);
     setRestartSignal((s) => s + 1);
+    if (soundOn) {
+      playChime("restart");
+    }
     if (mode === "online" && online.snapshot) void online.leave();
-  }, [mode, online]);
+  }, [mode, online, playChime, soundOn]);
 
-  const changeMode = useCallback((nextMode: Mode) => {
-    setMode(nextMode);
-    setState(initialState());
-    setSelectedPick(null);
-    setHoveredCell(null);
-    setLocalRound((r) => r + 1);
-    setRestartSignal((s) => s + 1);
-    if (nextMode !== "online" && online.snapshot) void online.leave();
-  }, [online]);
+  const changeMode = useCallback(
+    (nextMode: Mode) => {
+      setMode(nextMode);
+      setState(initialState());
+      setRedoStack([]);
+      setSelectedPick(null);
+      setHoveredCell(null);
+      setLocalRound((r) => r + 1);
+      setRestartSignal((s) => s + 1);
+      if (nextMode !== "online" && online.snapshot) void online.leave();
+    },
+    [online]
+  );
+
+  const openOnlineRoom = useCallback(async () => {
+    if (mode !== "online") changeMode("online");
+    if (!online.snapshot) await online.createRoom();
+  }, [mode, changeMode, online]);
+
+  const inviteFriend = useCallback(async () => {
+    if (mode !== "online") changeMode("online");
+    if (online.snapshot) await online.copyInvite();
+    else await online.createRoomAndInvite();
+  }, [mode, changeMode, online]);
 
   useEffect(() => {
     if (mode !== "ai" || state.turn !== 2 || state.winner || state.draw) return;
@@ -198,7 +396,10 @@ export default function GameShell() {
 
     const timer = window.setTimeout(() => {
       const move = chooseAIMove(state.board, 2, difficulty, recent);
-      if (move) setState((prev) => applyMove(prev, move));
+      if (move) {
+        setRedoStack([]);
+        setState((prev) => applyMove(prev, move));
+      }
     }, 420);
     return () => window.clearTimeout(timer);
   }, [mode, state, difficulty]);
@@ -206,210 +407,215 @@ export default function GameShell() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === "escape") {
-        if (rulesOpen) setRulesOpen(false);
+        if (activeTab !== "play") setActiveTab("play");
         else setLocalSelected(null);
       } else if (key === "r") {
-        setViewAngle((a) => (a + 1) % 4);
+        rotateView();
       } else if (key === "u") {
         handleUndo();
+      } else if (key === "y") {
+        handleRedo();
       } else if (key === "n") {
         handleReset();
+      } else if (key === "m") {
+        toggleSound();
       } else if (key === "?") {
-        setRulesOpen((open) => !open);
+        setActiveTab((tab) => (tab === "rules" ? "play" : "rules"));
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleUndo, handleReset, rulesOpen, setLocalSelected]);
+  }, [activeTab, handleRedo, handleReset, handleUndo, rotateView, setLocalSelected, toggleSound]);
 
-  const statusText = useMemo(() => {
+  const onlineWaiting = mode === "online" && (!online.snapshot || !online.snapshot.matched);
+  const profileName =
+    online.identity.name && online.identity.name !== "Player" ? online.identity.name : "Gamer_X";
+  const roundNumber = online.snapshot?.round ?? localRound + 1;
+
+  // Bottom toast copy
+  const status = (() => {
+    const color = displayState.winner
+      ? PLAYER_CLASS[displayState.winner]
+      : displayState.draw
+        ? "gold"
+        : PLAYER_CLASS[displayState.turn];
+    const finished = Boolean(displayState.winner || displayState.draw);
+    const meta = `Move ${finished ? displayState.moveCount : displayState.moveCount + 1} • Round ${roundNumber}`;
+    const onlineName = (p: Player) => (p === 1 ? solName : tideName);
+
     if (mode === "online") {
-      if (!online.snapshot) return "Find a match or create a private room to play online.";
+      if (!online.snapshot) {
+        return {
+          color,
+          title: "Online Play",
+          detail: "Hit Quick match or create a private room in the panel.",
+          meta,
+          showAction: false,
+        };
+      }
       if (!online.snapshot.matched) {
-        return `Room ${online.snapshot.code} is open — share the invite link and wait for your opponent.`;
+        return {
+          color,
+          title: "Waiting for an Opponent",
+          detail: `Share room ${online.snapshot.code} or copy the invite link.`,
+          meta,
+          showAction: false,
+        };
       }
-      if (displayState.winner || displayState.draw) {
-        const result = displayState.winner
-          ? `${displayState.winner === 1 ? solName : tideName} wins — three in a row!`
-          : `Draw. ${displayState.drawReason ?? "No line was formed."}`;
-        return `${result} Vote for a rematch in the panel.`;
+      if (displayState.winner) {
+        return {
+          color,
+          title: `${onlineName(displayState.winner)} Wins!`,
+          detail: "Three in a row! Vote for a rematch in the panel.",
+          meta,
+          showAction: false,
+        };
       }
-      if (displayState.turn === mySeat) {
-        const name = mySeat === 1 ? solName : tideName;
-        if (effectivePhase === "place") return `${name} (you) — drop a piece on any open tile.`;
-        if (effectivePhase === "select") return `${name} (you) — lift one of your three pieces to hop it.`;
-        return `${name} (you) — lifted from ${cellLabel(effectiveSelected!)}. Tap an empty tile.`;
+      if (displayState.draw) {
+        return {
+          color,
+          title: "It's a Draw!",
+          detail: `${displayState.drawReason ?? "No line was formed."} Vote for a rematch in the panel.`,
+          meta,
+          showAction: false,
+        };
       }
-      return `${displayState.turn === 1 ? solName : tideName}'s turn — watch the board.`;
+      const myTurn = displayState.turn === mySeat;
+      const turnName = onlineName(displayState.turn);
+      let detail = "Opponent is choosing a move…";
+      if (myTurn) {
+        if (effectivePhase === "place") detail = "Drop a piece on any open tile.";
+        else if (effectivePhase === "select") detail = "All three pieces down! Lift one to hop it.";
+        else detail = `Lifted from ${cellLabel(effectiveSelected!)} — tap an open tile.`;
+      }
+      return {
+        color,
+        title: myTurn ? `${turnName}'s Turn (You)` : `${turnName}'s Turn`,
+        detail,
+        meta,
+        showAction: myTurn && effectivePhase === "target" && effectiveSelected !== null && canPlayOnline,
+      };
     }
 
     if (displayState.winner) {
-      return `${PLAYER_NAME[displayState.winner]} wins — three in a straight line!`;
+      return {
+        color,
+        title: `Player ${PLAYER_NAME[displayState.winner]} Wins!`,
+        detail: "Three in a row! Tap Play again for a rematch.",
+        meta,
+        showAction: false,
+      };
     }
     if (displayState.draw) {
-      return `Draw. ${displayState.drawReason ?? "No line was formed."}`;
+      return {
+        color,
+        title: "It's a Draw!",
+        detail: displayState.drawReason ?? "No line was formed.",
+        meta,
+        showAction: false,
+      };
     }
-    const name = PLAYER_NAME[displayState.turn];
-    if (effectivePhase === "place") return `${name} — drop a piece on any open tile.`;
-    if (effectivePhase === "select") {
-      return `${name} — all three pieces are down! Lift one to hop it.`;
+    let title = `Player ${PLAYER_NAME[displayState.turn]}'s Turn`;
+    let detail = "Drop a piece on any open tile.";
+    if (mode === "ai" && isAiThinking) {
+      title = "Computer's Turn";
+      detail = "Thinking of a move…";
+    } else if (effectivePhase === "select") {
+      detail = "All three pieces down! Lift one to hop it.";
+    } else if (effectivePhase === "target") {
+      detail = `Lifted from ${cellLabel(effectiveSelected!)} — tap an open tile.`;
     }
-    return `${name} — lifted from ${cellLabel(effectiveSelected!)}. Tap an empty tile to land it.`;
-  }, [mode, online.snapshot, displayState, mySeat, effectivePhase, effectiveSelected, solName, tideName]);
-
-  const isAiThinking = mode === "ai" && state.turn === 2 && !state.winner && !state.draw;
-  const activePlayer = displayState.winner ?? displayState.turn;
-  const onlineWaiting = mode === "online" && (!online.snapshot || !online.snapshot.matched);
+    return {
+      color,
+      title,
+      detail,
+      meta,
+      showAction: effectivePhase === "target" && effectiveSelected !== null,
+    };
+  })();
 
   return (
     <main className="app-shell">
       <header className="topbar">
         <div className="brand">
           <span className="brand__glyph" aria-hidden="true">
-            <svg viewBox="0 0 40 40" fill="none">
-              <rect x="3" y="3" width="34" height="34" rx="11" fill="#FFD166" stroke="#243352" strokeWidth="3" />
-              <path d="M12 12L28 28M28 12L12 28" stroke="#2E7BFF" strokeWidth="4.5" strokeLinecap="round" />
-              <circle cx="20" cy="20" r="11" stroke="#FF6FA5" strokeWidth="3.5" />
+            <svg viewBox="0 0 44 44" fill="none">
+              <rect x="2" y="2" width="40" height="40" rx="13" fill="#FFF8E9" />
+              <rect x="2.75" y="2.75" width="38.5" height="38.5" rx="12.25" stroke="rgba(36,51,82,0.08)" strokeWidth="1.5" />
+              <path d="M14 14 30 30M30 14 14 30" stroke="#2E7BFF" strokeWidth="5" strokeLinecap="round" />
+              <circle cx="22" cy="22" r="12.2" stroke="#FF6FA5" strokeWidth="3.4" />
             </svg>
           </span>
-          <div>
+          <div className="brand__text">
             <h1 className="brand__name">Triad</h1>
-            <p className="brand__tagline">Three pieces each · hop one to move again</p>
+            <p className="brand__tagline">The Three-Piece Twist</p>
           </div>
         </div>
 
+        <nav className="topnav" aria-label="Primary">
+          <button
+            type="button"
+            className={activeTab === "play" ? "is-active" : ""}
+            aria-pressed={activeTab === "play"}
+            onClick={() => setActiveTab("play")}
+          >
+            Play
+          </button>
+          <button
+            type="button"
+            className={activeTab === "rules" ? "is-active" : ""}
+            aria-pressed={activeTab === "rules"}
+            onClick={() => setActiveTab("rules")}
+          >
+            Rules
+          </button>
+          <button
+            type="button"
+            className={activeTab === "leaderboard" ? "is-active" : ""}
+            aria-pressed={activeTab === "leaderboard"}
+            onClick={() => setActiveTab("leaderboard")}
+          >
+            Leaderboard
+          </button>
+        </nav>
+
         <div className="topbar__actions">
-          <div className="segmented" role="group" aria-label="Game mode">
-            <button
-              type="button"
-              className={mode === "local" ? "is-active" : ""}
-              onClick={() => changeMode("local")}
-              aria-pressed={mode === "local"}
-            >
-              Two players
-            </button>
-            <button
-              type="button"
-              className={mode === "ai" ? "is-active" : ""}
-              onClick={() => changeMode("ai")}
-              aria-pressed={mode === "ai"}
-            >
-              vs Computer
-            </button>
-            <button
-              type="button"
-              className={mode === "online" ? "is-active" : ""}
-              onClick={() => changeMode("online")}
-              aria-pressed={mode === "online"}
-            >
-              Play online
-            </button>
+          <div className="profile-chip" title="Your player profile">
+            <span className="profile-avatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <circle cx="8.8" cy="10.4" r="1.5" fill="#fff" />
+                <circle cx="15.2" cy="10.4" r="1.5" fill="#fff" />
+                <path d="M8.2 14.8c1.2 1.5 6.4 1.5 7.6 0" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" />
+              </svg>
+            </span>
+            <span className="profile-name">{profileName}</span>
+            <span className="rank-badge">Lv. 7</span>
           </div>
-          {mode === "ai" && (
-            <div className="segmented segmented--subtle" role="group" aria-label="Computer strength">
-              <button
-                type="button"
-                className={difficulty === "casual" ? "is-active" : ""}
-                onClick={() => setDifficulty("casual")}
-                aria-pressed={difficulty === "casual"}
-              >
-                Casual
-              </button>
-              <button
-                type="button"
-                className={difficulty === "sharp" ? "is-active" : ""}
-                onClick={() => setDifficulty("sharp")}
-                aria-pressed={difficulty === "sharp"}
-              >
-                Sharp
-              </button>
-            </div>
-          )}
-          <button type="button" className="chip-button" onClick={() => setRulesOpen(true)}>
-            How to play
+          <button
+            type="button"
+            className="header-btn header-btn--primary"
+            onClick={() => void inviteFriend()}
+            disabled={online.busy}
+            aria-busy={online.busy}
+          >
+            + Invite
+          </button>
+          <button
+            type="button"
+            className="header-btn"
+            onClick={() => void openOnlineRoom()}
+            disabled={online.busy}
+            aria-busy={online.busy}
+          >
+            + Create Room
           </button>
         </div>
       </header>
 
       <section className="playfield" aria-label="Game board">
-        <aside className="rail rail--left">
-          <div className="player-card player-card--blue" data-active={displayState.turn === 1 && !displayState.winner && !displayState.draw && !onlineWaiting}>
-            <div className="player-card__head">
-              <CoinPip player={1} active />
-              <div>
-                <span className="player-card__name">
-                  {mode === "online" ? `${solName} · X${mySeat === 1 ? " (you)" : ""}` : "Player X"}
-                </span>
-                <span className="player-card__role">Glossy electric blue</span>
-              </div>
-              <span className="player-card__count">{solCoins.length}/{COINS_PER_PLAYER}</span>
-            </div>
-            <div className="player-card__tray" aria-label={`X has ${solCoins.length} pieces on the board`}>
-              {[0, 1, 2].map((i) => (
-                <CoinPip
-                  key={i}
-                  player={1}
-                  active={i < solCoins.length}
-                  selected={effectivePhase === "target" && effectiveSelected === solCoins[i]}
-                />
-              ))}
-            </div>
-            <div className="player-card__score">Score <strong>{score.x}</strong></div>
-          </div>
-
-          <div className={`turn-pill turn-pill--${PLAYER_CLASS[activePlayer]}`} aria-live="polite">
-            <span className="turn-pill__spark" aria-hidden="true" />
-            <span className="turn-pill__label">
-              {displayState.winner ? "Winner" : displayState.draw ? "Finished" : onlineWaiting ? "Lobby" : isAiThinking ? "Thinking" : "Now playing"}
-            </span>
-            <strong className="turn-pill__value">
-              {displayState.winner
-                ? `${PLAYER_NAME[displayState.winner]} · ${displayState.winner === 1 ? solName : tideName}`
-                : displayState.draw
-                  ? "Draw"
-                  : onlineWaiting
-                    ? "Waiting…"
-                    : mode === "online"
-                      ? displayState.turn === mySeat ? "Your turn" : `${PLAYER_NAME[displayState.turn]} · opponent`
-                      : isAiThinking ? "O · thinking" : `${PLAYER_NAME[displayState.turn]} · ${displayState.turn === 1 ? solName : tideName}`}
-            </strong>
-          </div>
-
-          <div className="player-card player-card--pink" data-active={displayState.turn === 2 && !displayState.winner && !displayState.draw && !onlineWaiting}>
-            <div className="player-card__head">
-              <CoinPip player={2} active />
-              <div>
-                <span className="player-card__name">
-                  {mode === "online" ? `${tideName} · O${mySeat === 2 ? " (you)" : ""}` : "Player O"}
-                </span>
-                <span className="player-card__role">Inflated rubber pink</span>
-              </div>
-              <span className="player-card__count">{tideCoins.length}/{COINS_PER_PLAYER}</span>
-            </div>
-            <div className="player-card__tray" aria-label={`O has ${tideCoins.length} pieces on the board`}>
-              {[0, 1, 2].map((i) => (
-                <CoinPip
-                  key={i}
-                  player={2}
-                  active={i < tideCoins.length}
-                  selected={effectivePhase === "target" && effectiveSelected === tideCoins[i]}
-                />
-              ))}
-            </div>
-            <div className="player-card__score">Score <strong>{score.o}</strong></div>
-          </div>
-
-          <div className="rule-card">
-            <span className="rule-card__title">The three-piece twist</span>
-            <p>
-              Only three pieces per player. After your third piece lands, lift one of your own and
-              hop it to an empty square. Line up three to win!
-            </p>
-          </div>
-        </aside>
-
         <div className="stage">
           <ToyBoard
             board={displayState.board}
@@ -434,30 +640,31 @@ export default function GameShell() {
             onViewAngleChange={setViewAngle}
           />
 
-          <div className="sr-only" role="group" aria-label="Board squares, keyboard controls">
-            {[0, 1, 2].map((row) =>
-              [0, 1, 2].map((col) => {
-                const cell = col + 3 * row;
-                const occupant = displayState.board[cell];
-                return (
-                  <button
-                    key={cell}
-                    type="button"
-                    onClick={() => handleCellClick(cell)}
-                    onFocus={() => setHoveredCell(cell)}
-                    onBlur={() => setHoveredCell(null)}
-                    aria-label={`${cellLabel(cell)}, ${occupant ? (occupant === 1 ? solName : tideName) + " piece" : "empty"}`}
-                    disabled={Boolean(displayState.winner || displayState.draw) || (mode === "online" && !canPlayOnline)}
-                  >
-                    Place or move on {cellLabel(cell)}
-                  </button>
-                );
-              })
-            )}
+          <div className="stage-shortcuts" role="group" aria-label="Undo and redo shortcuts">
+            <button
+              type="button"
+              className="floating-shortcut"
+              onClick={handleUndo}
+              disabled={!canUndo}
+              aria-label="Undo move"
+              title="Undo (U)"
+            >
+              <IconUndo />
+            </button>
+            <button
+              type="button"
+              className="floating-shortcut"
+              onClick={handleRedo}
+              disabled={!canRedo}
+              aria-label="Redo move"
+              title="Redo (Y)"
+            >
+              <IconRedo />
+            </button>
           </div>
 
           {displayState.winner && (
-            <div className={`win-banner win-banner--${PLAYER_CLASS[displayState.winner]}`}>
+            <div className={`win-banner win-banner--${PLAYER_CLASS[displayState.winner]}`} role="status">
               <span>{displayState.winner === 1 ? solName : tideName} wins!</span>
               {mode === "online" ? (
                 <button type="button" onClick={() => void online.voteRematch()}>
@@ -471,7 +678,7 @@ export default function GameShell() {
             </div>
           )}
           {displayState.draw && (
-            <div className="win-banner win-banner--draw">
+            <div className="win-banner win-banner--draw" role="status">
               <span>It&apos;s a draw!</span>
               {mode === "online" ? (
                 <button type="button" onClick={() => void online.voteRematch()}>
@@ -485,74 +692,301 @@ export default function GameShell() {
             </div>
           )}
 
-          <div className="stage__readout" aria-hidden="true">
-            <span>{hoveredCell === null ? "Drag to spin · scroll to zoom" : cellLabel(hoveredCell)}</span>
+          <div className="rotate-hint">
+            <svg className="rotate-hint__arc" viewBox="0 0 150 36" aria-hidden="true">
+              <path
+                d="M14 27C34 9 106 7 130 23"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeDasharray="0.5 7"
+              />
+              <path
+                d="M122 14l9 9-12 3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="rotate-hint__label">Drag to rotate</span>
+            <button type="button" className="rotate-pill" onClick={rotateView}>
+              <IconRotate className="rotate-pill__icon" />
+              Rotate view
+            </button>
           </div>
         </div>
 
-        <aside className="rail rail--right">
-          <button type="button" className="squishy-restart" onClick={handleReset}>
-            <span className="squishy-restart__icon" aria-hidden="true">↻</span>
-            Restart
-          </button>
+        <div className="sr-only" role="group" aria-label="Board squares, keyboard controls">
+          {[0, 1, 2].map((row) =>
+            [0, 1, 2].map((col) => {
+              const cell = col + 3 * row;
+              const occupant = displayState.board[cell];
+              return (
+                <button
+                  key={cell}
+                  type="button"
+                  onClick={() => handleCellClick(cell)}
+                  onFocus={() => setHoveredCell(cell)}
+                  onBlur={() => setHoveredCell(null)}
+                  aria-label={`${cellLabel(cell)}, ${occupant ? (occupant === 1 ? solName : tideName) + " piece" : "empty"}`}
+                  disabled={Boolean(displayState.winner || displayState.draw) || (mode === "online" && !canPlayOnline)}
+                >
+                  Place or move on {cellLabel(cell)}
+                </button>
+              );
+            })
+          )}
+        </div>
 
-          {mode === "online" ? (
-            <OnlinePanel online={online} />
-          ) : (
-            <div className="panel">
-              <div className="panel__head">
-                <span>Board controls</span>
-              </div>
-              <div className="control-row">
-                <button type="button" className="control-button" onClick={() => setViewAngle((a) => (a + 3) % 4)}>
-                  <span className="control-button__icon" aria-hidden="true">↺</span>
-                  Spin left
-                </button>
-                <button type="button" className="control-button" onClick={() => setViewAngle((a) => (a + 1) % 4)}>
-                  <span className="control-button__icon" aria-hidden="true">↻</span>
-                  Spin right
-                </button>
-              </div>
+        <aside className="rail rail--left" aria-label="Players and game mode">
+          <div className="glass-panel mode-panel">
+            <div className="panel__eyebrow">Game Mode</div>
+            <div className="mode-switch" role="group" aria-label="Game mode">
               <button
                 type="button"
-                className="control-button control-button--accent"
-                onClick={handleUndo}
-                disabled={state.history.length === 0}
+                className={mode === "local" ? "is-active" : ""}
+                onClick={() => changeMode("local")}
+                aria-pressed={mode === "local"}
+                aria-label="Two players"
               >
-                Undo move <kbd>U</kbd>
+                2 Players
               </button>
-              <p className="panel__tip">Tap your own piece to lift it, then tap an empty square to hop it over.</p>
+              <button
+                type="button"
+                className={mode === "ai" ? "is-active" : ""}
+                onClick={() => changeMode("ai")}
+                aria-pressed={mode === "ai"}
+                aria-label="vs Computer"
+              >
+                vs Computer
+              </button>
+              <button
+                type="button"
+                className={mode === "online" ? "is-active" : ""}
+                onClick={() => changeMode("online")}
+                aria-pressed={mode === "online"}
+                aria-label="Play online"
+              >
+                Online
+              </button>
             </div>
-          )}
+            {mode === "ai" && (
+              <div className="difficulty-switch" role="group" aria-label="Computer strength">
+                <button
+                  type="button"
+                  className={difficulty === "casual" ? "is-active" : ""}
+                  onClick={() => setDifficulty("casual")}
+                  aria-pressed={difficulty === "casual"}
+                >
+                  Casual
+                </button>
+                <button
+                  type="button"
+                  className={difficulty === "sharp" ? "is-active" : ""}
+                  onClick={() => setDifficulty("sharp")}
+                  aria-pressed={difficulty === "sharp"}
+                >
+                  Sharp
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div
+            className="player-card glass-panel player-card--blue"
+            data-active={displayState.turn === 1 && !displayState.winner && !displayState.draw && !onlineWaiting}
+          >
+            <div className="player-card__head">
+              <PlayerAvatar player={1} />
+              <div className="player-card__meta">
+                <span className="player-card__name">
+                  {mode === "online" ? `${solName} · X${mySeat === 1 ? " (you)" : ""}` : "Player X"}
+                </span>
+                <span className="player-card__role">Glossy electric blue</span>
+              </div>
+              <span className="player-card__count">{solCoins.length}/{COINS_PER_PLAYER}</span>
+            </div>
+            <div className="player-card__tray" aria-label={`X has ${solCoins.length} pieces on the board`}>
+              {[0, 1, 2].map((i) => (
+                <PieceBadge
+                  key={i}
+                  player={1}
+                  filled={i < solCoins.length}
+                  selected={effectivePhase === "target" && effectiveSelected === solCoins[i]}
+                />
+              ))}
+            </div>
+            <div className="player-card__score">
+              Score: <strong key={`x-${score.x}`} className="score-pop">{score.x}</strong>
+            </div>
+          </div>
+
+          <div
+            className="player-card glass-panel player-card--pink"
+            data-active={displayState.turn === 2 && !displayState.winner && !displayState.draw && !onlineWaiting}
+          >
+            <div className="player-card__head">
+              <PlayerAvatar player={2} />
+              <div className="player-card__meta">
+                <span className="player-card__name">
+                  {mode === "online" ? `${tideName} · O${mySeat === 2 ? " (you)" : ""}` : "Player O"}
+                </span>
+                <span className="player-card__role">Inflated rubber pink</span>
+              </div>
+              <span className="player-card__count">{tideCoins.length}/{COINS_PER_PLAYER}</span>
+            </div>
+            <div className="player-card__tray" aria-label={`O has ${tideCoins.length} pieces on the board`}>
+              {[0, 1, 2].map((i) => (
+                <PieceBadge
+                  key={i}
+                  player={2}
+                  filled={i < tideCoins.length}
+                  selected={effectivePhase === "target" && effectiveSelected === tideCoins[i]}
+                />
+              ))}
+            </div>
+            <div className="player-card__score">
+              Score: <strong key={`o-${score.o}`} className="score-pop">{score.o}</strong>
+            </div>
+          </div>
+
+          <div
+            className={`turn-pill turn-pill--${displayState.winner ? PLAYER_CLASS[displayState.winner] : displayState.draw ? "gold" : PLAYER_CLASS[displayState.turn]}`}
+            aria-live="polite"
+          >
+            <span className="turn-pill__spark" aria-hidden="true" />
+            <span className="turn-pill__label">
+              {displayState.winner ? "Winner" : displayState.draw ? "Finished" : onlineWaiting ? "Lobby" : isAiThinking ? "Thinking" : "Now Playing"}
+            </span>
+            <strong className="turn-pill__value">
+              {displayState.winner
+                ? mode === "online"
+                  ? `${PLAYER_NAME[displayState.winner]} · ${displayState.winner === 1 ? solName : tideName}`
+                  : `Player ${PLAYER_NAME[displayState.winner]}`
+                : displayState.draw
+                  ? "Draw"
+                  : onlineWaiting
+                    ? "Waiting…"
+                    : mode === "online"
+                      ? displayState.turn === mySeat ? "Your turn" : `${PLAYER_NAME[displayState.turn]} · opponent`
+                      : isAiThinking ? "Computer thinking" : `Player ${PLAYER_NAME[displayState.turn]}`}
+            </strong>
+          </div>
         </aside>
+
+        <aside className="rail rail--right" aria-label="Game controls">
+          <div className="glass-panel mini-actions" role="group" aria-label="Quick actions">
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={handleUndo}
+              disabled={!canUndo}
+              aria-label="Undo move"
+              title="Undo (U)"
+            >
+              <IconUndo />
+            </button>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={handleRedo}
+              disabled={!canRedo}
+              aria-label="Redo move"
+              title="Redo (Y)"
+            >
+              <IconRedo />
+            </button>
+            <button
+              type="button"
+              className="mini-btn mini-btn--key"
+              onClick={handleUndo}
+              disabled={!canUndo}
+              aria-label="Undo shortcut U"
+              title="Undo (U)"
+            >
+              U
+            </button>
+            <button
+              type="button"
+              className={`mini-btn mini-btn--key${soundOn ? "" : " is-off"}`}
+              onClick={toggleSound}
+              aria-label="Toggle sound M"
+              aria-pressed={soundOn}
+              title="Sound on / off (M)"
+            >
+              M
+            </button>
+          </div>
+
+          <button type="button" className="squishy-restart" onClick={handleReset}>
+            <IconRotate className="squishy-restart__icon" />
+            <span>Restart Game</span>
+          </button>
+
+          <div className="glass-panel panel">
+            <div className="panel__head">
+              <span>Board Controls</span>
+            </div>
+            <div className="control-row">
+              <button type="button" className="control-button" onClick={rotateView}>
+                <IconRotate className="control-button__icon" />
+                Rotate
+              </button>
+              <button type="button" className="control-button" onClick={handleUndo} disabled={!canUndo}>
+                <IconUndo className="control-button__icon" />
+                Undo
+              </button>
+            </div>
+            <p className="panel__tip">
+              {mode === "online"
+                ? "Press R to rotate the garden. The room server validates every move."
+                : "Tap one of your pieces to lift it, then tap an open tile to hop it. Drag the garden to look around."}
+            </p>
+          </div>
+
+          {mode === "online" && <OnlinePanel online={online} />}
+        </aside>
+
+        <footer className={`toast-bar status-bar toast-bar--${status.color}`} role="status" aria-live="polite">
+          <span className="toast-bar__check" aria-hidden="true">
+            <IconCheck />
+          </span>
+          <strong className="toast-bar__title">{status.title}</strong>
+          <span className="toast-bar__sep" aria-hidden="true">•</span>
+          <span className="toast-bar__detail">{status.detail}</span>
+          {status.showAction && (
+            <button type="button" className="toast-bar__action" onClick={() => setLocalSelected(null)}>
+              Pick another piece
+            </button>
+          )}
+          <span className="toast-bar__meta">({status.meta})</span>
+        </footer>
       </section>
 
-      <footer className="status-bar" role="status" aria-live="polite">
-        <span className={`status-bar__dot status-bar__dot--${PLAYER_CLASS[activePlayer]}`} />
-        <span>{statusText}</span>
-        {effectivePhase === "target" && effectiveSelected !== null && (mode !== "online" || canPlayOnline) && (
-          <button type="button" className="status-bar__action" onClick={() => setLocalSelected(null)}>
-            Pick another piece
-          </button>
-        )}
-        <span className="status-bar__turn">
-          {mode === "online" && online.snapshot ? `Room ${online.snapshot.code} · Round ${online.snapshot.round}` : `Move ${displayState.moveCount + 1}`}
-        </span>
-      </footer>
-
-      {rulesOpen && (
-        <div className="modal-backdrop" onClick={() => setRulesOpen(false)}>
+      {activeTab === "rules" && (
+        <div className="modal-backdrop" onClick={() => setActiveTab("play")}>
           <div
-            className="modal"
+            className="modal glass-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="rules-title"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal__head">
-              <h2 id="rules-title">How Triad works</h2>
-              <button type="button" className="chip-button" onClick={() => setRulesOpen(false)} aria-label="Close rules">
-                Close
+              <div>
+                <span className="panel__eyebrow">How to play</span>
+                <h2 id="rules-title">The Three-Piece Twist</h2>
+              </div>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setActiveTab("play")}
+                aria-label="Close rules"
+              >
+                ×
               </button>
             </div>
             <ol className="rules-list">
@@ -578,8 +1012,67 @@ export default function GameShell() {
               </li>
             </ol>
             <p className="modal__hint">
-              Click the 3D board, drag to spin it, scroll to zoom, or press <kbd>R</kbd> to turn,{" "}
-              <kbd>U</kbd> to undo (offline), <kbd>N</kbd> to restart, and <kbd>?</kbd> for help.
+              Click the 3D garden board, drag to spin it, scroll to zoom. Press <kbd>R</kbd> to rotate,{" "}
+              <kbd>U</kbd> undo, <kbd>Y</kbd> redo, <kbd>N</kbd> restart, <kbd>M</kbd> mute sounds, and{" "}
+              <kbd>?</kbd> for rules.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "leaderboard" && (
+        <div className="modal-backdrop" onClick={() => setActiveTab("play")}>
+          <div
+            className="modal modal--wide glass-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="leaderboard-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal__head">
+              <div>
+                <span className="panel__eyebrow">This session</span>
+                <h2 id="leaderboard-title">Leaderboard</h2>
+              </div>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setActiveTab("play")}
+                aria-label="Close leaderboard"
+              >
+                ×
+              </button>
+            </div>
+            <div className="leader-grid">
+              <div className="leader-card leader-card--blue">
+                <span className="leader-card__label">Player X</span>
+                <strong>{leaderboard.localX}</strong>
+                <span className="leader-card__sub">wins · two players</span>
+              </div>
+              <div className="leader-card leader-card--pink">
+                <span className="leader-card__label">Player O</span>
+                <strong>{leaderboard.localO}</strong>
+                <span className="leader-card__sub">wins · two players</span>
+              </div>
+              <div className="leader-card leader-card--gold">
+                <span className="leader-card__label">vs Computer</span>
+                <strong>
+                  {leaderboard.aiYou}<small> : {leaderboard.aiBot}</small>
+                </strong>
+                <span className="leader-card__sub">you : computer</span>
+              </div>
+              <div className="leader-card leader-card--green">
+                <span className="leader-card__label">Online</span>
+                <strong>
+                  {leaderboard.onlineX}<small> : {leaderboard.onlineO}</small>
+                </strong>
+                <span className="leader-card__sub">X : O wins</span>
+              </div>
+            </div>
+            <p className="modal__hint">
+              {leaderboard.total === 0
+                ? "No finished rounds yet — win a game to put a number on the board."
+                : `${leaderboard.total} finished ${leaderboard.total === 1 ? "round" : "rounds"} this session. Scores reset when you refresh the page.`}
             </p>
           </div>
         </div>

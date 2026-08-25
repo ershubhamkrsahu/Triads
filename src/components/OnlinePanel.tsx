@@ -85,7 +85,7 @@ export default function OnlinePanel({ online }: Props) {
         <div className="room-waiting">
           <span className="room-label">Room code</span>
           <div className="room-code">{snapshot.code.split("").join(" ")}</div>
-          <p className="room-hint">Share this code or the invite link. Your friend joins as Tide.</p>
+          <p className="room-hint">Share this code or the invite link. Your friend joins as Player O.</p>
           <button type="button" className="control-button control-button--accent" onClick={() => void online.copyInvite()}>
             {copied ? "Link copied!" : "Copy invite link"}
           </button>

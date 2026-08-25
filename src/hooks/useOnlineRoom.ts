@@ -15,6 +15,29 @@ import type { RoomSnapshot } from "@/lib/server/rooms";
 
 export type ConnectionState = "idle" | "connecting" | "live" | "reconnecting";
 
+let earlyInvite: { code: string; promise: Promise<RoomSnapshot> } | null = null;
+
+function readInviteCode(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("room");
+  const clean = raw?.trim().toUpperCase();
+  return clean ? clean : null;
+}
+
+// Opening /?room=CODE should put the join request on the wire immediately,
+// before first hydration and WebGL setup can occupy the main thread.
+if (typeof window !== "undefined") {
+  const invite = readInviteCode();
+  if (invite && /^[A-Z0-9]{4,6}$/.test(invite)) {
+    const identity = identitySnapshot();
+    if (identity.id) {
+      const promise = onlineApi.joinRoom(identity, invite);
+      promise.catch(() => undefined);
+      earlyInvite = { code: invite, promise };
+    }
+  }
+}
+
 export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
   const onInviteJoinedRef = useRef(options?.onInviteJoined);
   useEffect(() => {
@@ -135,34 +158,45 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
     }
   }, [snapshot, identity]);
 
-  const copyInvite = useCallback(async () => {
-    if (!code) return;
-    const link = buildInviteUrl(code);
+  const copyText = useCallback(async (text: string) => {
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(text);
     } catch {
       const input = document.createElement("textarea");
-      input.value = link;
+      input.value = text;
       document.body.appendChild(input);
       input.select();
       document.execCommand("copy");
       input.remove();
     }
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
-  }, [code]);
+    window.setTimeout(() => setCopied(false), 2200);
+  }, []);
+
+  const copyInvite = useCallback(async () => {
+    if (!code) return;
+    await copyText(buildInviteUrl(code));
+  }, [code, copyText]);
+
+  const createRoomAndInvite = useCallback(async () => {
+    const created = await run(() => onlineApi.createRoom(identity));
+    if (!created) return null;
+    await copyText(buildInviteUrl(created.code));
+    return created;
+  }, [run, identity, copyText]);
 
   // Auto-join when opening an invite link like /?room=ABCDE
   useEffect(() => {
     if (autoJoinedRef.current || !identity.id) return;
-    const invite = new URLSearchParams(window.location.search).get("room");
+    const invite = readInviteCode();
     if (!invite) return;
     autoJoinedRef.current = true;
+    const prewarmed = earlyInvite?.code === invite ? earlyInvite.promise : null;
     void Promise.resolve().then(async () => {
-      const joined = await joinCode(invite);
+      const joined = prewarmed ? await run(() => prewarmed) : await joinCode(invite);
       if (joined) onInviteJoinedRef.current?.();
     });
-  }, [identity.id, joinCode]);
+  }, [identity.id, joinCode, run]);
 
   return {
     identity,
@@ -181,6 +215,7 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
     voteRematch,
     leave,
     copyInvite,
+    createRoomAndInvite,
     clearError: () => setError(null),
   };
 }
