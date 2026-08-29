@@ -1,0 +1,175 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Auth.js models (Account / Session / VerificationToken) + Triad player data
+// ---------------------------------------------------------------------------
+
+model User {
+  id                 String   @id @default(cuid())
+  // Auth
+  email              String?  @unique
+  name               String?
+  image              String?
+  emailVerified      DateTime?
+  googleId           String?  @unique
+  createdAt          DateTime @default(now())
+  lastSeenAt         DateTime @default(now())
+  // Guest identity
+  isGuest            Boolean  @default(false)
+  guestKey           String?  @unique
+
+  // Game profile
+  username           String   @unique
+  level              Int      @default(1)
+  xp                 Int      @default(0)
+  coins              Int      @default(250)
+  elo                Int      @default(1000)
+  peakElo            Int      @default(1000)
+  rankTier           String   @default("Seedling")
+  region             String   @default("Garden Grove")
+
+  // Stats
+  wins               Int      @default(0)
+  losses             Int      @default(0)
+  draws              Int      @default(0)
+  winStreak          Int      @default(0)
+  bestStreak         Int      @default(0)
+  totalHops          Int      @default(0)
+  favoritePiece      String   @default("X")
+
+  // Loadout & prefs
+  equippedBoardSkin  String   @default("ivory-ceramic")
+  equippedPieceSkin  String   @default("classic-gloss")
+  soundEnabled       Boolean  @default(true)
+
+  accounts           Account[]
+  sessions           Session[]
+  matchesAsX         MatchHistory[]       @relation("MatchPlayerX")
+  matchesAsO         MatchHistory[]       @relation("MatchPlayerO")
+  matchesWon         MatchHistory[]       @relation("MatchWinner")
+  quests             DailyQuestProgress[]
+  inventory          UserInventory[]
+  sentFriendships    Friendship[]         @relation("FriendRequester")
+  receivedFriendships Friendship[]        @relation("FriendAddressee")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------------------------------------------------------------------------
+// Game data
+// ---------------------------------------------------------------------------
+
+model MatchHistory {
+  id            String   @id @default(cuid())
+  mode          String   // LOCAL | AI | ONLINE_RANKED | PRIVATE_ROOM
+  aiDifficulty  String?
+  playerXId     String
+  playerOId     String?
+  winnerId      String?
+  winnerSide    String?  // X | O | DRAW
+  movesCount    Int
+  hopsCount     Int      @default(0)
+  durationSec   Int
+  eloDeltaX     Int      @default(0)
+  eloDeltaO     Int      @default(0)
+  clientMatchId String?  @unique
+  createdAt     DateTime @default(now())
+
+  playerX User  @relation("MatchPlayerX", fields: [playerXId], references: [id], onDelete: Cascade)
+  playerO User? @relation("MatchPlayerO", fields: [playerOId], references: [id], onDelete: SetNull)
+  winner  User? @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+
+  @@index([playerXId])
+  @@index([playerOId])
+  @@index([mode])
+  @@index([createdAt])
+}
+
+model DailyQuestProgress {
+  id          String   @id @default(cuid())
+  userId      String
+  questKey    String
+  progress    Int      @default(0)
+  target      Int
+  xpReward    Int
+  coinReward  Int
+  completed   Boolean  @default(false)
+  claimed     Boolean  @default(false)
+  resetDate   String   // UTC day key, e.g. 2026-12-26
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, questKey, resetDate])
+  @@index([userId, resetDate])
+}
+
+model UserInventory {
+  id         String   @id @default(cuid())
+  userId     String
+  itemId     String
+  itemType   String   // BOARD_SKIN | PIECE_SKIN | AVATAR_FRAME
+  unlockedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, itemId])
+  @@index([userId])
+}
+
+model Friendship {
+  id          String   @id @default(cuid())
+  requesterId String
+  addresseeId String
+  status      String   // PENDING | ACCEPTED | BLOCKED
+  createdAt   DateTime @default(now())
+
+  requester User @relation("FriendRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId])
+}
