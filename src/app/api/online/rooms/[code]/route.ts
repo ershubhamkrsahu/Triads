@@ -3,9 +3,8 @@ import {
   getRoomSnapshot,
   joinRoom,
   sanitizeId,
-  sanitizeName,
 } from "@/lib/server/rooms";
-
+import { resolveSeatProfile } from "@/lib/server/seat-profile";
 
 type Context = { params: Promise<{ code: string }> };
 
@@ -22,7 +21,8 @@ export async function POST(request: Request, { params }: Context) {
   const body = await request.json().catch(() => ({}));
   const id = sanitizeId(body.playerId);
   if (!id) return NextResponse.json({ error: "Invalid player id" }, { status: 400 });
-  const snapshot = joinRoom(code, id, sanitizeName(body.name));
+  const profile = await resolveSeatProfile();
+  const snapshot = joinRoom(code, id, profile.username, profile);
   if (!snapshot) {
     return NextResponse.json({ error: "Room is full or does not exist" }, { status: 409 });
   }
