@@ -24,7 +24,7 @@ function readInviteCode(): string | null {
   return clean ? clean : null;
 }
 
-// Opening /?room=CODE should put the join request on the wire immediately,
+// Opening /play?room=CODE should put the join request on the wire immediately,
 // before first hydration and WebGL setup can occupy the main thread.
 if (typeof window !== "undefined") {
   const invite = readInviteCode();
@@ -185,7 +185,7 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
     return created;
   }, [run, identity, copyText]);
 
-  // Auto-join when opening an invite link like /?room=ABCDE
+  // Auto-join when opening an invite link like /play?room=ABCDE
   useEffect(() => {
     if (autoJoinedRef.current || !identity.id) return;
     const invite = readInviteCode();

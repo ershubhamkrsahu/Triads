@@ -106,8 +106,8 @@ export function seatOf(snapshot: RoomSnapshot | null, id: string): Player | null
 }
 
 export function buildInviteUrl(code: string): string {
-  if (typeof window === "undefined") return `/?room=${code}`;
-  const url = new URL(window.location.href);
+  if (typeof window === "undefined") return `/play?room=${code}`;
+  const url = new URL("/play", window.location.origin);
   url.searchParams.set("room", code);
   return url.toString();
 }
