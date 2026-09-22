@@ -2,7 +2,19 @@ export type Player = 1 | 2;
 export type Cell = number; // 0..8, index = column + 3 * row
 export type Board = (Player | 0)[]; // length 9, 0 = empty
 export type Phase = "place" | "select" | "target";
-export type Difficulty = "casual" | "sharp";
+export type Difficulty = "seedling" | "gardener" | "master";
+
+/**
+ * Three garden ranks of computer opponent:
+ *  - Seedling: shallow search, forgiving (depth 2)
+ *  - Gardener: balanced club player (depth 4)
+ *  - Master: deep alpha-beta search (depth 6, transposition table)
+ */
+export const AI_DIFFICULTIES: Array<{ id: Difficulty; label: string; blurb: string }> = [
+  { id: "seedling", label: "Seedling", blurb: "Gentle mistakes, great for learning to hop." },
+  { id: "gardener", label: "Gardener", blurb: "Solid tactics and quick traps." },
+  { id: "master", label: "Master", blurb: "Deep search that punishes every slip." },
+];
 
 export interface Move {
   from: Cell | null; // null = place a new coin, otherwise relocate this owned coin
@@ -260,8 +272,9 @@ export function chooseAIMove(
   const moves = legalMoves(board, player);
   if (moves.length === 0) return null;
 
-  const maxDepth = difficulty === "sharp" ? 6 : 3;
-  const nodeBudget = difficulty === "sharp" ? 50000 : 8000;
+  const strong = difficulty === "master";
+  const maxDepth = difficulty === "master" ? 6 : difficulty === "gardener" ? 4 : 2;
+  const nodeBudget = strong ? 50000 : difficulty === "gardener" ? 18000 : 5000;
   let nodes = 0;
   const tt = new Map<string, number>();
   const path = new Set<string>(recentKeys);
@@ -295,7 +308,7 @@ export function chooseAIMove(
     if (depth === 0) return evaluate(b, toMove);
 
     const cached = tt.get(key);
-    if (cached !== undefined && difficulty === "sharp") return cached;
+    if (cached !== undefined && strong) return cached;
 
     const options = legalMoves(b, toMove);
     if (options.length === 0) return 0;
@@ -321,7 +334,7 @@ export function chooseAIMove(
       if (alpha >= beta || nodes > nodeBudget) break;
     }
     path.delete(key);
-    if (difficulty === "sharp" && nodes <= nodeBudget) tt.set(key, bestScore);
+    if (strong && nodes <= nodeBudget) tt.set(key, bestScore);
     return bestScore;
   };
 
