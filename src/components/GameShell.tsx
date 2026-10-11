@@ -3,8 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ToyBoard from "./ToyBoard";
 import OnlinePanel from "./OnlinePanel";
+import SiteHeader from "./SiteHeader";
 import { useOnlineRoom } from "@/hooks/useOnlineRoom";
+import { usePlayer } from "@/hooks/usePlayer";
+import { useAudio } from "@/providers/AudioProvider";
 import {
+  AI_DIFFICULTIES,
   COINS_PER_PLAYER,
   applyMove,
   cellLabel,
@@ -20,10 +24,18 @@ import {
   type Phase,
   type Player,
 } from "@/lib/game";
+import type { MatchRewardSummary } from "@/lib/player-types";
 
 type Mode = "local" | "ai" | "online";
 type Tab = "play" | "rules" | "leaderboard";
-type Chime = "place" | "invalid" | "win" | "restart";
+export type PlayAction = "match" | "room" | "invite";
+
+export interface GameShellProps {
+  initialMode?: Mode;
+  initialDifficulty?: Difficulty;
+  initialAction?: PlayAction | null;
+  tutorial?: boolean;
+}
 
 const PLAYER_NAME: Record<Player, string> = { 1: "X", 2: "O" };
 const PLAYER_CLASS: Record<Player, string> = { 1: "blue", 2: "pink" };
@@ -90,11 +102,16 @@ function PieceBadge({ player, filled, selected }: { player: Player; filled: bool
   );
 }
 
-export default function GameShell() {
+export default function GameShell({
+  initialMode = "local",
+  initialDifficulty = "master",
+  initialAction = null,
+  tutorial = false,
+}: GameShellProps = {}) {
   const [state, setState] = useState<GameState>(initialState);
   const [redoStack, setRedoStack] = useState<GameState[]>([]);
-  const [mode, setMode] = useState<Mode>("local");
-  const [difficulty, setDifficulty] = useState<Difficulty>("sharp");
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [difficulty, setDifficulty] = useState<Difficulty>(initialDifficulty);
   const [viewAngle, setViewAngle] = useState(0);
   const [, setHoveredCell] = useState<Cell | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("play");
@@ -104,8 +121,16 @@ export default function GameShell() {
   const [restartSignal, setRestartSignal] = useState(0);
   const [localRound, setLocalRound] = useState(0);
   const [wins, setWins] = useState<Record<string, Player>>({});
-  const [soundOn, setSoundOn] = useState(true);
-  const audioRef = useRef<AudioContext | null>(null);
+  const [lastReward, setLastReward] = useState<MatchRewardSummary | null>(null);
+  const [showTutorial, setShowTutorial] = useState(tutorial);
+  const [guestPromptDue, setGuestPromptDue] = useState(false);
+  const roundStartRef = useRef(0);
+  const submittedRef = useRef<Set<string>>(new Set());
+  const guestPromptedRef = useRef(false);
+  const actionAppliedRef = useRef(false);
+  const { playChime, muted, toggleMute, setCelebrating } = useAudio();
+  const { player, refresh, updateLocalPlayer, openSignIn } = usePlayer();
+  const soundOn = !muted;
   const handleInviteJoined = useCallback(() => setMode("online"), []);
   const online = useOnlineRoom({ onInviteJoined: handleInviteJoined });
 
@@ -186,60 +211,6 @@ export default function GameShell() {
     }
     return stats;
   }, [wins]);
-
-  const playChime = useCallback(
-    (kind: Chime) => {
-      if (!soundOn || typeof window === "undefined") return;
-      try {
-        const Ctor =
-          window.AudioContext ??
-          (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!Ctor) return;
-        if (!audioRef.current) audioRef.current = new Ctor();
-        const ctx = audioRef.current;
-        if (ctx.state === "suspended") void ctx.resume();
-        const start = ctx.currentTime + 0.01;
-        const notes: Array<[number, number, number, OscillatorType, number]> =
-          kind === "win"
-            ? [
-                [523.25, 0, 0.18, "sine", 0.055],
-                [659.25, 0.11, 0.18, "sine", 0.055],
-                [783.99, 0.22, 0.2, "sine", 0.055],
-                [1046.5, 0.34, 0.34, "sine", 0.05],
-              ]
-            : kind === "invalid"
-              ? [
-                  [164.8, 0, 0.16, "triangle", 0.05],
-                  [138.6, 0.09, 0.18, "triangle", 0.045],
-                ]
-              : kind === "restart"
-                ? [
-                    [392, 0, 0.1, "sine", 0.04],
-                    [523.25, 0.07, 0.14, "sine", 0.045],
-                  ]
-                : [
-                    [587.33, 0, 0.1, "sine", 0.045],
-                    [880, 0.06, 0.14, "sine", 0.035],
-                  ];
-        for (const [freq, offset, dur, wave, peak] of notes) {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = wave;
-          osc.frequency.value = freq;
-          gain.gain.setValueAtTime(0.0001, start + offset);
-          gain.gain.exponentialRampToValueAtTime(peak, start + offset + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + dur);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(start + offset);
-          osc.stop(start + offset + dur + 0.03);
-        }
-      } catch {
-        // Audio is optional; ignore unavailable contexts.
-      }
-    },
-    [soundOn]
-  );
 
   // Count finished rounds once and play a win chime for new wins.
   useEffect(() => {
@@ -348,7 +319,6 @@ export default function GameShell() {
   }, [mode, redoStack, isAiThinking]);
 
   const rotateView = useCallback(() => setViewAngle((a) => (a + 1) % 4), []);
-  const toggleSound = useCallback(() => setSoundOn((on) => !on), []);
 
   const handleReset = useCallback(() => {
     setState(initialState());
@@ -357,11 +327,11 @@ export default function GameShell() {
     setHoveredCell(null);
     setLocalRound((r) => r + 1);
     setRestartSignal((s) => s + 1);
-    if (soundOn) {
-      playChime("restart");
-    }
+    setLastReward(null);
+    roundStartRef.current = Date.now();
+    playChime("restart");
     if (mode === "online" && online.snapshot) void online.leave();
-  }, [mode, online, playChime, soundOn]);
+  }, [mode, online, playChime]);
 
   const changeMode = useCallback(
     (nextMode: Mode) => {
@@ -372,6 +342,8 @@ export default function GameShell() {
       setHoveredCell(null);
       setLocalRound((r) => r + 1);
       setRestartSignal((s) => s + 1);
+      setLastReward(null);
+      roundStartRef.current = Date.now();
       if (nextMode !== "online" && online.snapshot) void online.leave();
     },
     [online]
@@ -420,19 +392,113 @@ export default function GameShell() {
         handleRedo();
       } else if (key === "n") {
         handleReset();
-      } else if (key === "m") {
-        toggleSound();
       } else if (key === "?") {
         setActiveTab((tab) => (tab === "rules" ? "play" : "rules"));
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTab, handleRedo, handleReset, handleUndo, rotateView, setLocalSelected, toggleSound]);
+  }, [activeTab, handleRedo, handleReset, handleUndo, rotateView, setLocalSelected]);
+
+  // Auto-start the action requested by a Main Menu card, invite button or room link.
+  useEffect(() => {
+    if (actionAppliedRef.current) return;
+    if (!initialAction || !online.identity.id) return;
+    actionAppliedRef.current = true;
+    queueMicrotask(() => setMode("online"));
+    if (initialAction === "match") void online.findMatch();
+    else if (initialAction === "room") void online.createRoom();
+    else if (initialAction === "invite") void online.createRoomAndInvite();
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("action");
+      window.history.replaceState({}, "", url.toString());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialAction, online.identity.id]);
+
+  // Honour /play?mode=... and ?difficulty=... when landing from the menu.
+  useEffect(() => {
+    if (initialMode && initialMode !== "online") {
+      queueMicrotask(() => setMode((prev) => (prev === initialMode ? prev : initialMode)));
+    }
+  }, [initialMode]);
+
+  // Track the start of each round for duration reporting.
+  useEffect(() => {
+    roundStartRef.current = Date.now();
+  }, [gameKey]);
+
+  // Victory / rematch boost: +10% music volume (capped at full volume) while a
+  // finished board is on screen.
+  const boardFinished = Boolean(displayState.winner || displayState.draw);
+  useEffect(() => {
+    setCelebrating(boardFinished);
+    return () => setCelebrating(false);
+  }, [boardFinished, setCelebrating]);
+
+  // Record finished solo matches (Elo-safe, server-authoritative XP/coins/quests)
+  // and refresh the player after an authoritative online result.
+  useEffect(() => {
+    if (!boardFinished) return;
+    if (submittedRef.current.has(gameKey)) return;
+    submittedRef.current.add(gameKey);
+
+    if (mode === "online") {
+      if (online.snapshot?.matched) {
+        void refresh();
+      }
+    } else {
+      const allStates = [...displayState.history, displayState];
+      const hops = allStates.filter((entry) => entry.lastMove && entry.lastMove.from !== null).length;
+      const payload = {
+        mode: mode === "ai" ? "AI" : "LOCAL",
+        aiDifficulty: difficulty,
+        winner: displayState.winner === 1 ? "X" : displayState.winner === 2 ? "O" : "DRAW",
+        movesCount: displayState.moveCount,
+        hopsCount: hops,
+        durationSec: Math.max(1, Math.round((Date.now() - (roundStartRef.current || Date.now())) / 1000)),
+        clientMatchId: `solo:${player?.id ?? "anon"}:${crypto.randomUUID()}`,
+      };
+      void fetch("/api/matches/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const data = (await response.json().catch(() => null)) as
+            | { player?: Parameters<typeof updateLocalPlayer>[0]; reward?: MatchRewardSummary }
+            | null;
+          if (data?.player) updateLocalPlayer(data.player);
+          if (data?.reward) setLastReward(data.reward);
+          void refresh();
+        })
+        .catch(() => undefined);
+    }
+
+    // After a guest's first finished game, invite them to save their progress.
+    if (player?.isGuest) {
+      queueMicrotask(() => setGuestPromptDue(true));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardFinished, gameKey]);
+
+  useEffect(() => {
+    if (!guestPromptDue) return;
+    const timer = window.setTimeout(() => {
+      setGuestPromptDue(false);
+      if (guestPromptedRef.current) return;
+      if (typeof window !== "undefined" && window.localStorage.getItem("triad-guest-prompted")) return;
+      if (!player?.isGuest) return;
+      guestPromptedRef.current = true;
+      if (typeof window !== "undefined") window.localStorage.setItem("triad-guest-prompted", "1");
+      openSignIn("first-game");
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [guestPromptDue, player?.isGuest, openSignIn]);
 
   const onlineWaiting = mode === "online" && (!online.snapshot || !online.snapshot.matched);
-  const profileName =
-    online.identity.name && online.identity.name !== "Player" ? online.identity.name : "Gamer_X";
   const roundNumber = online.snapshot?.round ?? localRound + 1;
 
   // Bottom toast copy
@@ -539,83 +605,25 @@ export default function GameShell() {
 
   return (
     <main className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand__glyph" aria-hidden="true">
-            <svg viewBox="0 0 44 44" fill="none">
-              <rect x="2" y="2" width="40" height="40" rx="13" fill="#FFF8E9" />
-              <rect x="2.75" y="2.75" width="38.5" height="38.5" rx="12.25" stroke="rgba(36,51,82,0.08)" strokeWidth="1.5" />
-              <path d="M14 14 30 30M30 14 14 30" stroke="#2E7BFF" strokeWidth="5" strokeLinecap="round" />
-              <circle cx="22" cy="22" r="12.2" stroke="#FF6FA5" strokeWidth="3.4" />
-            </svg>
-          </span>
-          <div className="brand__text">
-            <h1 className="brand__name">Triad</h1>
-            <p className="brand__tagline">The Three-Piece Twist</p>
-          </div>
-        </div>
-
-        <nav className="topnav" aria-label="Primary">
-          <button
-            type="button"
-            className={activeTab === "play" ? "is-active" : ""}
-            aria-pressed={activeTab === "play"}
-            onClick={() => setActiveTab("play")}
-          >
-            Play
-          </button>
-          <button
-            type="button"
-            className={activeTab === "rules" ? "is-active" : ""}
-            aria-pressed={activeTab === "rules"}
-            onClick={() => setActiveTab("rules")}
-          >
-            Rules
-          </button>
-          <button
-            type="button"
-            className={activeTab === "leaderboard" ? "is-active" : ""}
-            aria-pressed={activeTab === "leaderboard"}
-            onClick={() => setActiveTab("leaderboard")}
-          >
-            Leaderboard
-          </button>
-        </nav>
-
-        <div className="topbar__actions">
-          <div className="profile-chip" title="Your player profile">
-            <span className="profile-avatar" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none">
-                <circle cx="8.8" cy="10.4" r="1.5" fill="#fff" />
-                <circle cx="15.2" cy="10.4" r="1.5" fill="#fff" />
-                <path d="M8.2 14.8c1.2 1.5 6.4 1.5 7.6 0" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" />
-              </svg>
-            </span>
-            <span className="profile-name">{profileName}</span>
-            <span className="rank-badge">Lv. 7</span>
-          </div>
-          <button
-            type="button"
-            className="header-btn header-btn--primary"
-            onClick={() => void inviteFriend()}
-            disabled={online.busy}
-            aria-busy={online.busy}
-          >
-            + Invite
-          </button>
-          <button
-            type="button"
-            className="header-btn"
-            onClick={() => void openOnlineRoom()}
-            disabled={online.busy}
-            aria-busy={online.busy}
-          >
-            + Create Room
-          </button>
-        </div>
-      </header>
+      <SiteHeader
+        active="play"
+        onInvite={() => void inviteFriend()}
+        onCreateRoom={() => void openOnlineRoom()}
+        busy={online.busy}
+      />
 
       <section className="playfield" aria-label="Game board">
+        {showTutorial && (
+          <div className="tutorial-card site-glass" role="note">
+            <div>
+              <strong>Quick tutorial</strong>
+              <span>Drop all 3 of your pieces, then lift one and hop it to an empty tile. First to line up 3 wins!</span>
+            </div>
+            <button type="button" onClick={() => setShowTutorial(false)} aria-label="Dismiss tutorial">
+              ×
+            </button>
+          </div>
+        )}
         <div className="stage">
           <ToyBoard
             board={displayState.board}
@@ -665,7 +673,15 @@ export default function GameShell() {
 
           {displayState.winner && (
             <div className={`win-banner win-banner--${PLAYER_CLASS[displayState.winner]}`} role="status">
-              <span>{displayState.winner === 1 ? solName : tideName} wins!</span>
+              <span>
+                {displayState.winner === 1 ? solName : tideName} wins!
+                {lastReward && (lastReward.xp > 0 || lastReward.coins > 0 || lastReward.eloDelta !== 0) && (
+                  <em className="win-banner__reward">
+                    +{lastReward.xp} XP · +{lastReward.coins} coins
+                    {lastReward.eloDelta !== 0 ? ` · ${lastReward.eloDelta > 0 ? "+" : ""}${lastReward.eloDelta} Elo` : ""}
+                  </em>
+                )}
+              </span>
               {mode === "online" ? (
                 <button type="button" onClick={() => void online.voteRematch()}>
                   {online.seat !== null && online.snapshot?.rematchVotes.includes(online.seat)
@@ -775,22 +791,18 @@ export default function GameShell() {
             </div>
             {mode === "ai" && (
               <div className="difficulty-switch" role="group" aria-label="Computer strength">
-                <button
-                  type="button"
-                  className={difficulty === "casual" ? "is-active" : ""}
-                  onClick={() => setDifficulty("casual")}
-                  aria-pressed={difficulty === "casual"}
-                >
-                  Casual
-                </button>
-                <button
-                  type="button"
-                  className={difficulty === "sharp" ? "is-active" : ""}
-                  onClick={() => setDifficulty("sharp")}
-                  aria-pressed={difficulty === "sharp"}
-                >
-                  Sharp
-                </button>
+                {AI_DIFFICULTIES.map((level) => (
+                  <button
+                    key={level.id}
+                    type="button"
+                    className={difficulty === level.id ? "is-active" : ""}
+                    onClick={() => setDifficulty(level.id)}
+                    aria-pressed={difficulty === level.id}
+                    title={level.blurb}
+                  >
+                    {level.label}
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -912,7 +924,7 @@ export default function GameShell() {
             <button
               type="button"
               className={`mini-btn mini-btn--key${soundOn ? "" : " is-off"}`}
-              onClick={toggleSound}
+              onClick={toggleMute}
               aria-label="Toggle sound M"
               aria-pressed={soundOn}
               title="Sound on / off (M)"
