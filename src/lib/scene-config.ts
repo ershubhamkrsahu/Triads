@@ -1,23 +1,28 @@
 import { cellCoords, type Cell } from "./game";
 
+/**
+ * Triad palette: sunlit ivory, walnut, sage, cobalt X and coral-pink O.
+ * Keep these values in sync with the CSS custom properties in globals.css.
+ */
 export const PALETTE = {
-  ink: "#243352",
-  inkSoft: "#5b6d86",
-  cream: "#fbf4e4",
-  pad: "#fffbf2",
-  tan: "#e9dcc7",
-  wood: "#b98255",
-  brass: "#caa351",
-  blue: "#2e7bff",
-  blueGlow: "#7db6ff",
-  pink: "#ff6fa5",
-  pinkGlow: "#ffabd0",
-  purple: "#8f6bff",
-  yellow: "#ffd166",
-  grass: "#b0dd9b",
-  grassLight: "#c3e9ae",
-  grassDeep: "#96cf88",
-  white: "#ffffff",
+  ink: "#3D2B22",
+  inkSoft: "#7C6758",
+  cream: "#FAF8F3",
+  pad: "#FFFDF8",
+  tan: "#E9DDCE",
+  wood: "#5C4033",
+  brass: "#D8B36A",
+  blue: "#2B7FFF",
+  blueGlow: "#8FC0FF",
+  pink: "#FF5C8D",
+  pinkGlow: "#FFB4C9",
+  sage: "#6B9E78",
+  purple: "#7B6CA8",
+  yellow: "#F4C765",
+  grass: "#A9CE9B",
+  grassLight: "#C4DFB4",
+  grassDeep: "#8EBC8A",
+  white: "#FFFFFF",
 } as const;
 
 export const CELL_SPACING = 1.55;
