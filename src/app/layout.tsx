@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Fredoka, Nunito } from "next/font/google";
+import { Fredoka, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import "./site.css";
 import "./tailwind.css";
@@ -14,28 +14,28 @@ const fredoka = Fredoka({
   display: "swap",
 });
 
-const nunito = Nunito({
+const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["600", "700", "800"],
-  variable: "--font-nunito",
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-jakarta",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "Triad — The Three-Piece Twist",
   description:
-    "A miniature 3D toy-world tic-tac-toe with glossy blue X, pink rubber O, three pieces per player, daily quests and live online rooms.",
+    "A tactile 3D garden take on three-in-a-row. Place three pieces, hop to a line, and play local, against the garden AI, or online.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#c4e8b1",
+  themeColor: "#FAF8F3",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${fredoka.variable} ${nunito.variable}`}>
+    <html lang="en" className={`${fredoka.variable} ${jakarta.variable}`}>
       <body>
         <PlayerProvider>
           <AudioProvider>
