@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ChevronDown,
   Coins,
@@ -16,13 +17,11 @@ import MusicPill from "./MusicPill";
 import TriadAvatar from "./TriadAvatar";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useAudio } from "@/providers/AudioProvider";
+import { EASE_OUT_EXPO, OPACITY_FADE, panelReveal, SPRING_TACTILE } from "@/lib/motion";
 
 const NAV_ITEMS = [
-  { href: "/play", label: "Play", key: "play" },
   { href: "/rules", label: "Rules", key: "rules" },
   { href: "/leaderboard", label: "Leaderboard", key: "leaderboard" },
-  { href: "/shop", label: "Shop", key: "shop" },
-  { href: "/community", label: "Community", key: "community" },
 ] as const;
 
 type ActiveKey = (typeof NAV_ITEMS)[number]["key"] | null;
@@ -43,16 +42,13 @@ function Brand() {
     <Link className="brand site-brand" href="/" aria-label="Triad home">
       <span className="brand__glyph" aria-hidden="true">
         <svg viewBox="0 0 44 44" fill="none">
-          <rect x="2" y="2" width="40" height="40" rx="13" fill="#FFF8E9" />
-          <rect x="2.75" y="2.75" width="38.5" height="38.5" rx="12.25" stroke="rgba(36,51,82,0.08)" strokeWidth="1.5" />
-          <path d="M14 14 30 30M30 14 14 30" stroke="#2E7BFF" strokeWidth="5" strokeLinecap="round" />
-          <circle cx="22" cy="22" r="12.2" stroke="#FF6FA5" strokeWidth="3.4" />
+          <rect x="2" y="2" width="40" height="40" rx="14" fill="#FFFDF8" />
+          <rect x="2.75" y="2.75" width="38.5" height="38.5" rx="13.25" stroke="rgba(92,64,51,0.16)" strokeWidth="1.5" />
+          <path d="M15 15 29 29M29 15 15 29" stroke="#2B7FFF" strokeWidth="4.6" strokeLinecap="round" />
+          <circle cx="22" cy="22" r="11" stroke="#FF5C8D" strokeWidth="3.2" fill="none" />
         </svg>
       </span>
-      <span className="brand__text">
-        <span className="brand__name">Triad</span>
-        <span className="brand__tagline">The Three-Piece Twist</span>
-      </span>
+      <span className="brand__name">Triad</span>
     </Link>
   );
 }
@@ -60,8 +56,10 @@ function Brand() {
 function AccountCluster() {
   const { player, openSignIn, openProfile, signOutPlayer, authBusy, ready } = usePlayer();
   const audio = useAudio();
+  const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const reveal = panelReveal(reduced);
 
   useEffect(() => {
     if (!open) return;
@@ -82,145 +80,145 @@ function AccountCluster() {
   if (player && !player.isGuest) {
     return (
       <div className={`account-wrap ${open ? "is-open" : ""}`} ref={menuRef}>
-        <button
+        <motion.button
           type="button"
           className="account-pill"
           aria-label={`Account menu for ${player.username}`}
           aria-expanded={open}
           aria-haspopup="menu"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            audio.playChime("click");
+            setOpen((value) => !value);
+          }}
+          whileHover={reduced ? undefined : { y: -1 }}
+          whileTap={reduced ? undefined : { y: 1, scale: 0.97 }}
+          transition={SPRING_TACTILE}
         >
           <TriadAvatar username={player.username} image={player.image} size="sm" />
           <span className="account-pill__name">{player.username}</span>
-          <span className="rank-badge account-pill__level">Lv. {player.level}</span>
-          <span className="account-pill__coins" aria-label={`${player.coins.toLocaleString("en-US")} coins`}>
+          <span className="account-pill__coins tnum" aria-label={`${player.coins.toLocaleString("en-US")} coins`}>
             <Coins size={13} aria-hidden="true" />
             {player.coins.toLocaleString("en-US")}
           </span>
           <ChevronDown size={14} className="account-pill__chev" aria-hidden="true" />
-        </button>
+        </motion.button>
 
-        {open && (
-          <div className="account-popover site-glass" role="menu" aria-label="Account options">
-            <div className="account-popover__head">
-              <TriadAvatar username={player.username} image={player.image} size="md" />
-              <div className="min-w-0">
-                <strong className="account-popover__name">{player.username}</strong>
-                <span className="account-popover__meta">
-                  {player.rankLabel} • {player.elo.toLocaleString("en-US")} Elo
-                </span>
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              className="account-popover"
+              role="menu"
+              aria-label="Account options"
+              initial={reveal.initial}
+              animate={reveal.animate}
+              exit={reveal.exit}
+              transition={reveal.transition}
+            >
+              <div className="account-popover__head">
+                <TriadAvatar username={player.username} image={player.image} size="md" />
+                <div className="min-w-0">
+                  <strong className="account-popover__name">{player.username}</strong>
+                  <span className="account-popover__meta">
+                    {player.rankLabel} · {player.elo.toLocaleString("en-US")} Elo
+                  </span>
+                </div>
               </div>
-            </div>
-            <div className="account-popover__stats">
-              <span><strong>{player.coins.toLocaleString("en-US")}</strong> coins</span>
-              <span><strong>Lv. {player.level}</strong></span>
-              <span><strong>{player.winRate}%</strong> win rate</span>
-            </div>
-            <div className="account-popover__menu">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  openProfile(false);
-                }}
-              >
-                <UserRound size={16} /> View Profile
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  openProfile(true);
-                }}
-              >
-                <Pencil size={16} /> Edit Username
-              </button>
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={!audio.muted}
-                onClick={() => audio.setMuted(!audio.muted)}
-              >
-                {audio.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-                <span>Sound</span>
-                <span className={`sound-toggle ${audio.muted ? "" : "is-on"}`}>
-                  <span />
-                </span>
-                <span className="sr-only">{audio.muted ? "Sound off" : "Sound on"}</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="is-danger"
-                disabled={authBusy}
-                onClick={() => {
-                  setOpen(false);
-                  void signOutPlayer();
-                }}
-              >
-                <LogOut size={16} /> {authBusy ? "Signing out…" : "Sign Out"}
-              </button>
-            </div>
-          </div>
-        )}
+              <div className="account-popover__stats tnum">
+                <span><strong>{player.coins.toLocaleString("en-US")}</strong> coins</span>
+                <span><strong>Lv. {player.level}</strong></span>
+                <span><strong>{player.winRate}%</strong> win rate</span>
+              </div>
+              <div className="account-popover__menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    openProfile(false);
+                  }}
+                >
+                  <UserRound size={16} aria-hidden="true" /> View Profile
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    openProfile(true);
+                  }}
+                >
+                  <Pencil size={16} aria-hidden="true" /> Edit Username
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={!audio.muted}
+                  onClick={() => audio.setMuted(!audio.muted)}
+                >
+                  {audio.muted ? <VolumeX size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}
+                  <span>Sound</span>
+                  <span className={`sound-toggle ${audio.muted ? "" : "is-on"}`} aria-hidden="true">
+                    <span />
+                  </span>
+                  <span className="sr-only">{audio.muted ? "Sound off" : "Sound on"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="is-danger"
+                  disabled={authBusy}
+                  onClick={() => {
+                    setOpen(false);
+                    void signOutPlayer();
+                  }}
+                >
+                  <LogOut size={16} aria-hidden="true" /> {authBusy ? "Signing out…" : "Sign Out"}
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }
 
   return (
     <div className="account-cluster" ref={menuRef}>
-      <span className="guest-tag" title="Guest progress is saved on this device">
-        {ready ? "Guest" : "…"}
-      </span>
-      <span className="coin-chip" aria-label={`${(player?.coins ?? 250).toLocaleString("en-US")} coins`}>
+      <span
+        className="coin-chip tnum"
+        aria-label={`${(player?.coins ?? 250).toLocaleString("en-US")} coins`}
+        title="Your coins"
+      >
         <Coins size={14} aria-hidden="true" />
         {(player?.coins ?? 250).toLocaleString("en-US")}
       </span>
-      <button
+      <motion.button
         type="button"
         className="google-signin"
         aria-label="Sign in with Google"
-        onClick={() => openSignIn("header")}
+        onClick={() => {
+          audio.playChime("click");
+          openSignIn("header");
+        }}
+        whileHover={reduced ? undefined : { y: -1 }}
+        whileTap={reduced ? undefined : { y: 1, scale: 0.97 }}
+        transition={SPRING_TACTILE}
       >
         <GoogleGlyph />
-        <span className="google-signin__label">Sign in with Google</span>
-        <span className="google-signin__short">Sign in</span>
-      </button>
+        <span className="google-signin__label">{ready ? "Sign in" : "…"}</span>
+      </motion.button>
     </div>
   );
 }
 
-export default function SiteHeader({
-  active,
-  onInvite,
-  onCreateRoom,
-  busy = false,
-}: {
-  active?: ActiveKey;
-  onInvite?: () => void;
-  onCreateRoom?: () => void;
-  busy?: boolean;
-}) {
+export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: number }) {
   const pathname = usePathname();
   const { toggleMute } = useAudio();
+  const reduced = useReducedMotion();
   const derivedActive: ActiveKey =
-    active !== undefined
-      ? active
-      : pathname === "/play"
-        ? "play"
-        : pathname === "/rules"
-          ? "rules"
-          : pathname === "/leaderboard"
-            ? "leaderboard"
-            : pathname === "/shop"
-              ? "shop"
-              : pathname === "/community"
-                ? "community"
-                : null;
+    pathname === "/rules" ? "rules" : pathname === "/leaderboard" ? "leaderboard" : null;
 
-  // Global M shortcut keeps the header music pill and game SFX mute in sync.
+  // Global M shortcut keeps header audio and in-game SFX mute in sync.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -234,76 +232,44 @@ export default function SiteHeader({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleMute]);
 
-  const inviteHref = "/play?mode=online&action=invite";
-  const roomHref = "/play?mode=online&action=room";
-
   return (
-    <header className={`topbar site-header ${onInvite ? "site-header--game" : ""}`}>
-      <Brand />
+    <motion.header
+      className="site-header"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={reduced ? OPACITY_FADE : { duration: 0.55, ease: EASE_OUT_EXPO, delay: entranceDelay }}
+    >
+      <div className="site-header__inner">
+        <Brand />
 
-      <nav className="topnav site-nav" aria-label="Primary">
-        {NAV_ITEMS.map((item) => (
-          <Link
-            key={item.key}
-            href={item.href}
-            className={derivedActive === item.key ? "is-active" : ""}
-            aria-current={derivedActive === item.key ? "page" : undefined}
-          >
-            {item.label}
-          </Link>
-        ))}
-        <span className="site-nav__extra">
-          {onInvite ? (
-            <button type="button" onClick={onInvite} disabled={busy}>
-              + Invite
-            </button>
-          ) : (
-            <Link href={inviteHref}>+ Invite</Link>
-          )}
-          {onCreateRoom ? (
-            <button type="button" onClick={onCreateRoom} disabled={busy}>
-              + Create Room
-            </button>
-          ) : (
-            <Link href={roomHref}>+ Create Room</Link>
-          )}
-        </span>
-      </nav>
+        <nav className="topnav site-nav" aria-label="Primary">
+          {NAV_ITEMS.map((item) => {
+            const isActive = derivedActive === item.key;
+            return (
+              <Link
+                key={item.key}
+                href={item.href}
+                className={isActive ? "is-active" : ""}
+                aria-current={isActive ? "page" : undefined}
+              >
+                {isActive && (
+                  <motion.span
+                    className="nav-pill"
+                    layoutId="active-nav-pill"
+                    transition={reduced ? { duration: 0 } : SPRING_TACTILE}
+                  />
+                )}
+                <span className="nav-link__label">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
 
-      <div className="topbar__actions site-actions">
-        <MusicPill />
-        <AccountCluster />
-        {onInvite ? (
-          <button
-            type="button"
-            className="header-btn header-btn--primary site-invite-btn"
-            onClick={onInvite}
-            disabled={busy}
-            aria-busy={busy}
-          >
-            + Invite
-          </button>
-        ) : (
-          <Link href={inviteHref} className="header-btn header-btn--primary site-invite-btn">
-            + Invite
-          </Link>
-        )}
-        {onCreateRoom ? (
-          <button
-            type="button"
-            className="header-btn site-room-btn"
-            onClick={onCreateRoom}
-            disabled={busy}
-            aria-busy={busy}
-          >
-            + Create Room
-          </button>
-        ) : (
-          <Link href={roomHref} className="header-btn site-room-btn">
-            + Create Room
-          </Link>
-        )}
+        <div className="topbar__actions site-actions">
+          <MusicPill />
+          <AccountCluster />
+        </div>
       </div>
-    </header>
+    </motion.header>
   );
 }
