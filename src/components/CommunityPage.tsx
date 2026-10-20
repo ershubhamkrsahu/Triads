@@ -1,79 +1,110 @@
 "use client";
 
 import Link from "next/link";
-import { motion } from "framer-motion";
-import { ArrowRight, CalendarHeart, MessageCircle, PartyPopper, Sparkles, Users } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowRight, Globe2, KeyRound, ListChecks, Trophy } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
-import TriadAvatar from "@/components/TriadAvatar";
+import { EASE_OUT_EXPO, HOVER_LIFT } from "@/lib/motion";
 
-const FRIENDS = ["Sakura_V", "HexaHop", "Pebble_King", "MossMage", "KoiKnight", "FernGale"];
+const WAYS_TO_PLAY = [
+  {
+    href: "/play?mode=online&action=room",
+    Icon: KeyRound,
+    tag: "Private room",
+    title: "Invite a friend with a code",
+    body: "Create a five-letter room, copy the invite link, and your friend joins straight into the match.",
+    cta: "Create a private room",
+  },
+  {
+    href: "/play?mode=online&action=match",
+    Icon: Globe2,
+    tag: "Quick match",
+    title: "Meet someone at your Elo",
+    body: "Queue for a live online match. Elo moves after every finished game.",
+    cta: "Find a match",
+  },
+  {
+    href: "/leaderboard",
+    Icon: Trophy,
+    tag: "Leaderboard",
+    title: "See who is on top today",
+    body: "The ranking table is built from real finished matches — no staged names.",
+    cta: "Open the leaderboard",
+  },
+  {
+    href: "/rules",
+    Icon: ListChecks,
+    tag: "Rules",
+    title: "Learn the three-piece twist",
+    body: "A three-step visual walkthrough: place three, hop to move, line up three.",
+    cta: "Read the rules",
+  },
+] as const;
 
+/**
+ * Community page with no invented activity: no fake friends list, no staged
+ * events and no invented online count. It simply points to the real ways
+ * players can meet in the garden today.
+ */
 export default function CommunityPage() {
+  const reduced = useReducedMotion();
+
   return (
-    <main className="site-page community-page garden-sky">
-      <div className="menu-aurora" aria-hidden="true">
-        <span className="menu-blob menu-blob--one" />
-        <span className="menu-blob menu-blob--two" />
-      </div>
-      <SiteHeader active="community" />
+    <main className="site-page community-page">
+      <SiteHeader />
       <div className="subpage-shell">
         <header className="subpage-hero">
-          <span className="eyebrow eyebrow--purple"><Users size={14} /> Garden community</span>
+          <span className="eyebrow">Community</span>
           <h1>Grow together</h1>
-          <p>Season events, friendly rivals and the gardeners online right now.</p>
+          <p>
+            Triad is quiet by design: no noisy chat feed, just real matches. Here is every way to
+            play with someone else right now.
+          </p>
         </header>
+
         <div className="community-grid">
-          <motion.section className="community-card site-glass" whileHover={{ y: -5 }}>
-            <span className="community-icon community-icon--gold"><PartyPopper size={22} /></span>
-            <span className="eyebrow eyebrow--gold">Live event</span>
-            <h2>Garden Bloom Festival</h2>
-            <p>Double XP on every ranked online win all weekend. Look for the golden bloom badge after your match.</p>
-            <div className="community-meta"><CalendarHeart size={15} /> Ends in 2 days</div>
-            <Link href="/play?mode=online&action=match" className="cta-btn cta-btn--primary">
-              Jump into ranked <ArrowRight size={15} />
-            </Link>
-          </motion.section>
-          <motion.section className="community-card site-glass" whileHover={{ y: -5 }}>
-            <span className="community-icon community-icon--purple"><Sparkles size={22} /></span>
-            <span className="eyebrow eyebrow--purple">This week&apos;s challenge</span>
-            <h2>Hop Club</h2>
-            <p>Complete your Hop 5 pieces daily quest three days in a row to earn the Sprout avatar frame.</p>
-            <div className="community-meta"><MessageCircle size={15} /> 1,284 gardeners hopping</div>
-            <Link href="/play?mode=local" className="cta-btn cta-btn--ghost">
-              Practice hops <ArrowRight size={15} />
-            </Link>
-          </motion.section>
-        </div>
-        <section className="community-friends site-glass">
-          <div className="community-friends__head">
-            <div>
-              <span className="eyebrow eyebrow--purple">Around the garden</span>
-              <h2>Gardeners online</h2>
-            </div>
-            <span className="online-now"><span className="live-dot" /> 4,812 online</span>
-          </div>
-          <ul className="community-friend-grid">
-            {FRIENDS.map((name, index) => (
-              <li key={name}>
-                <span className="friend-row__avatar">
-                  <TriadAvatar username={name} size="md" />
-                  <i className="friend-online" aria-hidden="true" />
+          {WAYS_TO_PLAY.map((way, index) => {
+            const Icon = way.Icon;
+            return (
+              <motion.article
+                key={way.title}
+                className="community-card"
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 16 }}
+                animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                transition={
+                  reduced
+                    ? { duration: 0.15, ease: "easeOut" }
+                    : { duration: 0.5, ease: EASE_OUT_EXPO, delay: index * 0.05 }
+                }
+                whileHover={reduced ? undefined : HOVER_LIFT}
+              >
+                <span className="community-card__icon" aria-hidden="true">
+                  <Icon size={20} />
                 </span>
-                <strong>{name}</strong>
-                <small>{["Ranked ladder", "Private room", "Vs Master AI", "Daily quests", "Ranked ladder", "Practicing hops"][index]}</small>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <div className="subpage-cta site-glass">
-          <div>
-            <strong>Invite a friend to a private room</strong>
-            <p>Share a five-letter room code — they join in one tap as Player O.</p>
-          </div>
-          <Link href="/play?mode=online&action=invite" className="cta-btn cta-btn--primary">
-            Create &amp; invite <ArrowRight size={15} />
-          </Link>
+                <span className="eyebrow">{way.tag}</span>
+                <h2>{way.title}</h2>
+                <p>{way.body}</p>
+                <Link href={way.href} className="community-card__link">
+                  {way.cta} <ArrowRight size={15} aria-hidden="true" />
+                </Link>
+              </motion.article>
+            );
+          })}
         </div>
+
+        <section className="community-note" aria-label="Friends">
+          <div>
+            <span className="eyebrow">Friends list</span>
+            <h2>Nothing staged here</h2>
+            <p>
+              There is no public activity feed yet. When friends lists arrive they will show real
+              accounts only — until then, share a private room code to play together.
+            </p>
+          </div>
+          <Link href="/play?mode=online&action=room" className="cta-btn cta-btn--primary">
+            Invite a friend <ArrowRight size={15} aria-hidden="true" />
+          </Link>
+        </section>
       </div>
     </main>
   );
