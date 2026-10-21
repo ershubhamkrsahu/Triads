@@ -21,7 +21,7 @@ import {
 } from "@/lib/music";
 import { usePlayer } from "@/providers/PlayerProvider";
 
-export type Chime = "place" | "invalid" | "win" | "restart";
+export type Chime = "place" | "invalid" | "win" | "restart" | "click";
 
 interface AudioUi {
   currentId: string;
@@ -95,6 +95,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const decksRef = useRef<[HTMLAudioElement | null, HTMLAudioElement | null]>([null, null]);
   const activeRef = useRef(0);
   const rampsRef = useRef<Map<HTMLAudioElement, number>>(new Map());
+  const rampTimersRef = useRef<Map<HTMLAudioElement, number>>(new Map());
   const audioCtxRef = useRef<AudioContextInstance | null>(null);
   const wasPlayingHiddenRef = useRef(false);
   const hydratedRef = useRef(false);
@@ -143,6 +144,11 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       cancelAnimationFrame(id);
       rampsRef.current.delete(el);
     }
+    const timer = rampTimersRef.current.get(el);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      rampTimersRef.current.delete(el);
+    }
   }, []);
 
   const fadeAudio = useCallback(
@@ -157,19 +163,40 @@ export function AudioProvider({ children }: { children: ReactNode }) {
         return;
       }
       const startedAt = performance.now();
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        const raf = rampsRef.current.get(el);
+        if (raf !== undefined) cancelAnimationFrame(raf);
+        rampsRef.current.delete(el);
+        const timer = rampTimersRef.current.get(el);
+        if (timer !== undefined) window.clearTimeout(timer);
+        rampTimersRef.current.delete(el);
+        el.volume = target;
+        onDone?.();
+      };
       const step = (now: number) => {
+        if (finished) return;
         const progress = Math.min(1, (now - startedAt) / ms);
         const eased = progress < 0.5 ? 2 * progress * progress : 1 - (-2 * progress + 2) ** 2 / 2;
         el.volume = clamp01(start + (target - start) * eased);
         if (progress < 1) {
           rampsRef.current.set(el, requestAnimationFrame(step));
         } else {
-          rampsRef.current.delete(el);
-          el.volume = target;
-          onDone?.();
+          finish();
         }
       };
       rampsRef.current.set(el, requestAnimationFrame(step));
+      // Wall-clock fallback: rAF pauses in hidden tabs and can stall under heavy
+      // WebGL load, so the ramp must still land on time even without frames.
+      rampTimersRef.current.set(
+        el,
+        window.setTimeout(() => {
+          el.volume = target;
+          finish();
+        }, ms + 80)
+      );
     },
     [cancelRamp]
   );
@@ -549,10 +576,15 @@ export function AudioProvider({ children }: { children: ReactNode }) {
                   [392, 0, 0.1, "sine", 0.04],
                   [523.25, 0.07, 0.14, "sine", 0.045],
                 ]
-              : [
-                  [587.33, 0, 0.1, "sine", 0.045],
-                  [880, 0.06, 0.14, "sine", 0.035],
-                ];
+              : kind === "click"
+                ? [
+                    [740, 0, 0.045, "sine", 0.022],
+                    [1180, 0.012, 0.05, "triangle", 0.012],
+                  ]
+                : [
+                    [587.33, 0, 0.1, "sine", 0.045],
+                    [880, 0.06, 0.14, "sine", 0.035],
+                  ];
       for (const [freq, offset, dur, wave, peak] of notes) {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -571,12 +603,15 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Clean up animation frames on unmount.
+  // Clean up animation frames and fallback timers on unmount.
   useEffect(() => {
     const ramps = rampsRef.current;
+    const timers = rampTimersRef.current;
     return () => {
       for (const id of ramps.values()) cancelAnimationFrame(id);
+      for (const timer of timers.values()) window.clearTimeout(timer);
       ramps.clear();
+      timers.clear();
     };
   }, []);
 
