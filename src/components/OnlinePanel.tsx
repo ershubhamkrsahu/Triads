@@ -1,29 +1,50 @@
 "use client";
 
 import { useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { Check, Copy, DoorOpen, Radio, Swords, UserPlus } from "lucide-react";
 import type { useOnlineRoom } from "@/hooks/useOnlineRoom";
+import { HOVER_LIFT, SPRING_TACTILE, TAP_PRESS } from "@/lib/motion";
 
 type Props = {
   online: ReturnType<typeof useOnlineRoom>;
 };
 
+/**
+ * Online controls for the /play HUD. Every state comes from the real room
+ * store — lobby, waiting room, matched room — with tactile paper buttons.
+ */
 export default function OnlinePanel({ online }: Props) {
   const [joinInput, setJoinInput] = useState("");
   const { snapshot, busy, error, connection, copied } = online;
+  const reduced = useReducedMotion();
+
+  const press = reduced ? undefined : TAP_PRESS;
+  const lift = reduced ? undefined : HOVER_LIFT;
+  const spring = reduced ? { duration: 0 } : SPRING_TACTILE;
+
+  const connectionLabel =
+    connection === "live"
+      ? "Live"
+      : connection === "reconnecting"
+        ? "Reconnecting"
+        : connection === "connecting"
+          ? "Connected"
+          : "Idle";
 
   return (
-    <div className="panel online-panel">
-      <div className="panel__head">
-        <span>Play online</span>
-        <span className={`conn-badge conn-badge--${connection}`}>
-          {connection === "live" ? "Live" : connection === "reconnecting" ? "Reconnecting" : connection === "connecting" ? "Waiting" : "Offline"}
+    <section className="online-panel hud-card" aria-label="Play online">
+      <div className="online-panel__head">
+        <span className="online-panel__title">
+          <Radio size={14} aria-hidden="true" /> Play online
         </span>
+        <span className={`conn-badge conn-badge--${connection}`}>{connectionLabel}</span>
       </div>
 
       {!snapshot && (
-        <>
+        <div className="online-panel__setup">
           <label className="field-label" htmlFor="triad-name">
-            Your name
+            Your name at the table
           </label>
           <input
             id="triad-name"
@@ -34,30 +55,52 @@ export default function OnlinePanel({ online }: Props) {
             onChange={(e) => online.setName(e.target.value)}
           />
 
-          <button
+          <motion.button
             type="button"
-            className="control-button control-button--accent online-primary"
+            className="online-btn online-btn--primary online-primary"
             onClick={() => void online.findMatch()}
             disabled={busy || !online.identity.id}
+            whileHover={lift}
+            whileTap={press}
+            transition={spring}
           >
+            <Swords size={15} aria-hidden="true" />
             {busy ? "Finding…" : "Quick match"}
-          </button>
+          </motion.button>
           {busy && (
             <button type="button" className="link-button" onClick={() => void online.cancelMatch()}>
               Cancel search
             </button>
           )}
 
-          <div className="divider"><span>or play with a friend</span></div>
+          <div className="online-divider" aria-hidden="true">
+            <span>or play with a friend</span>
+          </div>
 
-          <button
-            type="button"
-            className="control-button"
-            onClick={() => void online.createRoom()}
-            disabled={busy || !online.identity.id}
-          >
-            Create private room
-          </button>
+          <div className="online-pair">
+            <motion.button
+              type="button"
+              className="online-btn site-invite-btn"
+              onClick={() => void online.createRoomAndInvite()}
+              disabled={busy || !online.identity.id}
+              whileHover={lift}
+              whileTap={press}
+              transition={spring}
+            >
+              <UserPlus size={15} aria-hidden="true" /> Invite a friend
+            </motion.button>
+            <motion.button
+              type="button"
+              className="online-btn"
+              onClick={() => void online.createRoom()}
+              disabled={busy || !online.identity.id}
+              whileHover={lift}
+              whileTap={press}
+              transition={spring}
+            >
+              <DoorOpen size={15} aria-hidden="true" /> Create private room
+            </motion.button>
+          </div>
 
           <form
             className="join-form"
@@ -74,23 +117,33 @@ export default function OnlinePanel({ online }: Props) {
               aria-label="Room code"
               onChange={(e) => setJoinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
             />
-            <button type="submit" className="control-button" disabled={busy || joinInput.length < 4}>
+            <button type="submit" className="online-btn" disabled={busy || joinInput.length < 4}>
               Join
             </button>
           </form>
-        </>
+        </div>
       )}
 
       {snapshot && !snapshot.matched && (
         <div className="room-waiting">
           <span className="room-label">Room code</span>
-          <div className="room-code">{snapshot.code.split("").join(" ")}</div>
+          <div className="room-code tnum">{snapshot.code.split("").join(" ")}</div>
           <p className="room-hint">Share this code or the invite link. Your friend joins as Player O.</p>
-          <button type="button" className="control-button control-button--accent" onClick={() => void online.copyInvite()}>
+          <motion.button
+            type="button"
+            className="online-btn online-btn--primary"
+            onClick={() => void online.copyInvite()}
+            whileHover={lift}
+            whileTap={press}
+            transition={spring}
+          >
+            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
             {copied ? "Link copied!" : "Copy invite link"}
-          </button>
+          </motion.button>
           <div className="waiting-dots" aria-live="polite">
-            Waiting for opponent<span>.</span><span>.</span><span>.</span>
+            Waiting for opponent<span>.</span>
+            <span>.</span>
+            <span>.</span>
           </div>
           <button type="button" className="link-button" onClick={() => void online.cancelMatch()}>
             Cancel room
@@ -102,22 +155,35 @@ export default function OnlinePanel({ online }: Props) {
         <div className="room-connected">
           <div className="room-code-row">
             <span className="room-label">Room</span>
-            <strong className="room-code--small">{snapshot.code}</strong>
+            <strong className="room-code--small tnum">{snapshot.code}</strong>
           </div>
-          <button type="button" className="control-button" onClick={() => void online.copyInvite()}>
-            {copied ? "Link copied!" : "Copy invite link"}
-          </button>
-          {(snapshot.state.winner || snapshot.state.draw) && (
-            <button
+          <div className="online-pair">
+            <motion.button
               type="button"
-              className="control-button control-button--accent"
-              onClick={() => void online.voteRematch()}
+              className="online-btn"
+              onClick={() => void online.copyInvite()}
+              whileHover={lift}
+              whileTap={press}
+              transition={spring}
             >
-              {online.seat !== null && snapshot.rematchVotes.includes(online.seat)
-                ? "Waiting for opponent…"
-                : "Vote rematch"}
-            </button>
-          )}
+              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+              {copied ? "Link copied!" : "Copy invite link"}
+            </motion.button>
+            {(snapshot.state.winner || snapshot.state.draw) && (
+              <motion.button
+                type="button"
+                className="online-btn online-btn--primary"
+                onClick={() => void online.voteRematch()}
+                whileHover={lift}
+                whileTap={press}
+                transition={spring}
+              >
+                {online.seat !== null && snapshot.rematchVotes.includes(online.seat)
+                  ? "Waiting for opponent…"
+                  : "Vote rematch"}
+              </motion.button>
+            )}
+          </div>
           <button type="button" className="link-button link-button--danger" onClick={() => void online.leave()}>
             Leave room
           </button>
@@ -129,6 +195,6 @@ export default function OnlinePanel({ online }: Props) {
           {error}
         </p>
       )}
-    </div>
+    </section>
   );
 }

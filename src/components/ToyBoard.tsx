@@ -38,6 +38,8 @@ export interface BoardViewProps {
   restartSignal: number;
   canInteract: boolean;
   viewAngle: number;
+  /** "menu" gives a full-bleed cinematic orbit; "play" starts with a 700ms camera push-in. */
+  variant?: "play" | "menu";
   onCellClick: (cell: Cell) => void;
   onHoverCell: (cell: Cell | null) => void;
   onViewAngleChange: (angle: number) => void;
@@ -49,6 +51,7 @@ type MarkEntry = {
   spawnAt: number;
   fromCell: Cell | null;
   landed: boolean;
+  lift: number;
 };
 
 type LeavingMark = { group: THREE.Group; leaveAt: number };
@@ -62,6 +65,22 @@ type Particle = {
   active: boolean;
 };
 
+type ConfettiPiece = {
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  spin: THREE.Vector3;
+  born: number;
+  life: number;
+  active: boolean;
+  phase: number;
+};
+
+type LandingRing = {
+  mesh: THREE.Mesh;
+  born: number;
+  active: boolean;
+};
+
 type Models = Record<string, THREE.Group>;
 
 type ScoreFigurine = {
@@ -71,6 +90,7 @@ type ScoreFigurine = {
   shown: number;
   displayed: number;
   bumpAt: number;
+  turnHopAt: number;
   phase: number;
   spriteBaseY: number;
 };
@@ -78,6 +98,7 @@ type ScoreFigurine = {
 type SwayProp = { group: THREE.Group; phase: number; amount: number };
 
 type FairyProp = {
+  group: THREE.Group;
   materials: THREE.MeshStandardMaterial[];
   glows: THREE.Sprite[];
   phase: number;
@@ -93,17 +114,43 @@ type PropEntry = {
   rot?: number;
 };
 
+type DriftSeed = {
+  angle: number;
+  radius: number;
+  y: number;
+  phase: number;
+  speed: number;
+  amp: number;
+  scale: number;
+};
+
 const ELEVATION = (60 * Math.PI) / 180;
+const SCENIC_ELEVATION = (50 * Math.PI) / 180;
+const SCENIC_AZIMUTH_OFFSET = -0.55;
+const SCENIC_ZOOM = 0.86;
 const BASE_AZIMUTH = Math.PI / 4;
 const CAMERA_DISTANCE = 30;
 const CAMERA_TARGET = new THREE.Vector3(0, -0.2, 0);
 const HALF_PI = Math.PI / 2;
 const ROT_U = Math.PI / 4;
+const POLLEN_COUNT = 26;
+const PETAL_COUNT = 14;
+const CONFETTI_COUNT = 42;
 
 /** Ground-plane screen coordinates (u = right, v = away from camera) → world x/z. */
 function groundToWorld(u: number, v: number): [number, number] {
   const k = Math.SQRT1_2;
   return [(u - v) * k, (-u - v) * k];
+}
+
+/** Deterministic pseudo-random sequence so ambient layout stays stable. */
+function makeRandom(seed: number) {
+  let state = seed % 2147483647;
+  if (state <= 0) state += 2147483646;
+  return () => {
+    state = (state * 16807) % 2147483647;
+    return (state - 1) / 2147483646;
+  };
 }
 
 /** Curated garden layout in default-view ground coordinates. */
@@ -202,7 +249,7 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
           (cached as THREE.MeshStandardMaterial).emissiveIntensity ?? 0;
         if (mat.name === "blue") {
           const physical = new THREE.MeshPhysicalMaterial({
-            color: (cached as THREE.MeshStandardMaterial).color.clone(),
+            color: new THREE.Color(PALETTE.blue),
             roughness: 0.1,
             metalness: 0.08,
             clearcoat: 1,
@@ -214,14 +261,14 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
           cached = physical;
         } else if (mat.name === "pink") {
           const physical = new THREE.MeshPhysicalMaterial({
-            color: (cached as THREE.MeshStandardMaterial).color.clone(),
-            roughness: 0.34,
+            color: new THREE.Color(PALETTE.pink),
+            roughness: 0.32,
             metalness: 0,
             clearcoat: 0.55,
-            clearcoatRoughness: 0.3,
+            clearcoatRoughness: 0.28,
             sheen: 0.6,
             sheenRoughness: 0.5,
-            sheenColor: new THREE.Color(0xffc3da),
+            sheenColor: new THREE.Color(0xffc0cf),
           });
           physical.userData.baseOpacity = physical.opacity;
           physical.userData.baseColor = physical.color.clone();
@@ -269,17 +316,12 @@ function shortestTarget(current: number, desired: number): number {
   return current + delta;
 }
 
-function easeOutBounce(t: number): number {
-  const n1 = 7.5625;
-  const d1 = 2.75;
-  if (t < 1 / d1) return n1 * t * t;
-  if (t < 2 / d1) return n1 * (t -= 1.5 / d1) * t + 0.75;
-  if (t < 2.5 / d1) return n1 * (t -= 2.25 / d1) * t + 0.9375;
-  return n1 * (t -= 2.625 / d1) * t + 0.984375;
-}
-
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
 }
 
 function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
@@ -289,9 +331,8 @@ function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
   const ctx = canvas.getContext("2d");
   if (ctx) {
     ctx.clearRect(0, 0, 256, 256);
-    // Soft drop shadow behind the badge
     ctx.save();
-    ctx.shadowColor = "rgba(24, 48, 32, 0.28)";
+    ctx.shadowColor = "rgba(58, 40, 28, 0.24)";
     ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 10;
     ctx.fillStyle = "#ffffff";
@@ -299,12 +340,10 @@ function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
     ctx.arc(128, 122, 94, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    // White sticker rim
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
     ctx.arc(128, 122, 94, 0, Math.PI * 2);
     ctx.fill();
-    // Accent face with a soft top sheen
     const grad = ctx.createLinearGradient(0, 40, 0, 210);
     grad.addColorStop(0, accent);
     grad.addColorStop(1, accent);
@@ -364,6 +403,7 @@ export default function ToyBoard(props: BoardViewProps) {
     const host = hostRef.current;
     if (!host) return;
 
+    const isMenu = propsRef.current.variant === "menu";
     let disposed = false;
     let raf = 0;
     const reducedMotion =
@@ -372,10 +412,15 @@ export default function ToyBoard(props: BoardViewProps) {
 
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 120);
-    let targetAzimuth = BASE_AZIMUTH + propsRef.current.viewAngle * HALF_PI;
-    let azimuth = targetAzimuth;
-    let targetZoom = 1;
-    let zoom = 1;
+    const scenicStart = BASE_AZIMUTH + SCENIC_AZIMUTH_OFFSET;
+    let targetAzimuth = isMenu ? scenicStart : BASE_AZIMUTH + propsRef.current.viewAngle * HALF_PI;
+    let azimuth = scenicStart;
+    let targetZoom = isMenu ? SCENIC_ZOOM : 1;
+    let zoom = SCENIC_ZOOM;
+    let elevation = SCENIC_ELEVATION;
+    let introDone = isMenu;
+    const introStartedAt = performance.now() / 1000;
+    let orbitResumeAt = 0;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -396,7 +441,7 @@ export default function ToyBoard(props: BoardViewProps) {
     host.appendChild(renderer.domElement);
 
     // Soft natural daylight
-    scene.add(new THREE.HemisphereLight(0xfffbf0, 0x8ccf84, 1.05));
+    scene.add(new THREE.HemisphereLight(0xfffbf0, 0x9bc992, 1.06));
     const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.15);
     keyLight.position.set(6.5, 14, 7.5);
     keyLight.castShadow = true;
@@ -459,6 +504,86 @@ export default function ToyBoard(props: BoardViewProps) {
       worldRoot.add(patch);
     }
 
+    // --- Ambient pollen & petals (low-count instanced drift) ----------------
+    const ambientRandom = makeRandom(73129);
+    const driftDummy = new THREE.Object3D();
+    const pollenGeo = new THREE.IcosahedronGeometry(0.055, 0);
+    const pollenMat = new THREE.MeshBasicMaterial({
+      color: 0xfff0b8,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+    });
+    const pollenMesh = new THREE.InstancedMesh(pollenGeo, pollenMat, POLLEN_COUNT);
+    pollenMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    pollenMesh.frustumCulled = false;
+    pollenMesh.renderOrder = 3;
+    pollenMesh.visible = !reducedMotion;
+    worldRoot.add(pollenMesh);
+    const pollenSeeds: DriftSeed[] = Array.from({ length: POLLEN_COUNT }, () => ({
+      angle: ambientRandom() * Math.PI * 2,
+      radius: 2.6 + ambientRandom() * 6.2,
+      y: GROUND_Y + 0.9 + ambientRandom() * 3.8,
+      phase: ambientRandom() * Math.PI * 2,
+      speed: 0.22 + ambientRandom() * 0.34,
+      amp: 0.35 + ambientRandom() * 0.75,
+      scale: 0.55 + ambientRandom() * 0.9,
+    }));
+    pollenSeeds.forEach((seed, index) => {
+      driftDummy.position.set(
+        Math.cos(seed.angle) * seed.radius,
+        seed.y,
+        Math.sin(seed.angle) * seed.radius
+      );
+      driftDummy.rotation.set(0, seed.angle, 0);
+      driftDummy.scale.setScalar(seed.scale);
+      driftDummy.updateMatrix();
+      pollenMesh.setMatrixAt(index, driftDummy.matrix);
+    });
+    pollenMesh.instanceMatrix.needsUpdate = true;
+
+    const petalGeo = new THREE.CircleGeometry(0.12, 5);
+    petalGeo.scale(1, 0.58, 1);
+    const petalMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    const petalMesh = new THREE.InstancedMesh(petalGeo, petalMat, PETAL_COUNT);
+    petalMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    petalMesh.frustumCulled = false;
+    petalMesh.renderOrder = 3;
+    petalMesh.visible = !reducedMotion;
+    worldRoot.add(petalMesh);
+    const petalColors = [PALETTE.pink, "#FFD0DC", "#F7E3B8", PALETTE.cream, "#FF9BB6"];
+    const petalSeeds: DriftSeed[] = Array.from({ length: PETAL_COUNT }, (_, index) => {
+      petalMesh.setColorAt(index, new THREE.Color(petalColors[index % petalColors.length]));
+      return {
+        angle: ambientRandom() * Math.PI * 2,
+        radius: 2.2 + ambientRandom() * 5.4,
+        y: GROUND_Y + 1.5 + ambientRandom() * 3.1,
+        phase: ambientRandom() * Math.PI * 2,
+        speed: 0.18 + ambientRandom() * 0.26,
+        amp: 0.3 + ambientRandom() * 0.55,
+        scale: 0.72 + ambientRandom() * 0.65,
+      };
+    });
+    if (petalMesh.instanceColor) petalMesh.instanceColor.needsUpdate = true;
+    petalSeeds.forEach((seed, index) => {
+      driftDummy.position.set(
+        Math.cos(seed.angle) * seed.radius,
+        seed.y,
+        Math.sin(seed.angle) * seed.radius
+      );
+      driftDummy.rotation.set(seed.phase, seed.angle, seed.phase * 0.5);
+      driftDummy.scale.setScalar(seed.scale);
+      driftDummy.updateMatrix();
+      petalMesh.setMatrixAt(index, driftDummy.matrix);
+    });
+    petalMesh.instanceMatrix.needsUpdate = true;
+
     // --- Cell pads & highlights --------------------------------------------
     const pads = new Map<Cell, THREE.Group>();
     const hoverRing = new THREE.Mesh(
@@ -496,6 +621,25 @@ export default function ToyBoard(props: BoardViewProps) {
       boardRoot.add(r);
     });
 
+    // Landing sparkle rings (drop + hop impact)
+    const landingRingGeo = new THREE.TorusGeometry(0.6, 0.038, 8, 36);
+    const landingRings: LandingRing[] = Array.from({ length: 6 }, () => {
+      const mesh = new THREE.Mesh(
+        landingRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: PALETTE.yellow,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      boardRoot.add(mesh);
+      return { mesh, born: -10, active: false };
+    });
+
     const hitMaterial = new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0,
@@ -520,6 +664,7 @@ export default function ToyBoard(props: BoardViewProps) {
     const marks = new Map<Cell, MarkEntry>();
     const leaving: LeavingMark[] = [];
     const particles: Particle[] = [];
+    const confetti: ConfettiPiece[] = [];
     const swayProps: SwayProp[] = [];
     const fairyProps: FairyProp[] = [];
     let scoreX: ScoreFigurine | null = null;
@@ -535,6 +680,20 @@ export default function ToyBoard(props: BoardViewProps) {
     let lastWinKey = "";
     let drawAt = -10;
     let lastDraw = false;
+    let lastTurn: Player = propsRef.current.turn;
+
+    const spawnLandingRing = (position: THREE.Vector3, color: string, time: number) => {
+      if (reducedMotion) return;
+      const slot = landingRings.find((ring) => !ring.active);
+      if (!slot) return;
+      slot.active = true;
+      slot.born = time;
+      slot.mesh.visible = true;
+      slot.mesh.position.set(position.x, 0.435, position.z);
+      slot.mesh.scale.setScalar(0.72);
+      (slot.mesh.material as THREE.MeshBasicMaterial).color.set(color);
+      (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.92;
+    };
 
     const burst = (position: THREE.Vector3, count: number, color: string, time: number) => {
       if (!sparkleGeometry || reducedMotion) return;
@@ -552,6 +711,34 @@ export default function ToyBoard(props: BoardViewProps) {
         particle.born = time;
         particle.life = 0.5 + Math.random() * 0.45;
         (particle.mesh.material as THREE.MeshBasicMaterial).color.set(color);
+        if (++spawned >= count) break;
+      }
+    };
+
+    const burstConfetti = (position: THREE.Vector3, count: number, time: number) => {
+      if (reducedMotion) return;
+      let spawned = 0;
+      for (const piece of confetti) {
+        if (piece.active) continue;
+        piece.active = true;
+        piece.mesh.visible = true;
+        piece.mesh.position.copy(position).add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * 2.2,
+            Math.random() * 0.45,
+            (Math.random() - 0.5) * 2.2
+          )
+        );
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1.2 + Math.random() * 3.2;
+        piece.velocity.set(Math.cos(angle) * speed, 2.6 + Math.random() * 3.4, Math.sin(angle) * speed);
+        piece.spin.set(2 + Math.random() * 6, 2 + Math.random() * 7, (Math.random() - 0.5) * 5);
+        piece.born = time;
+        piece.life = 1.6 + Math.random() * 1.1;
+        piece.phase = Math.random() * Math.PI * 2;
+        piece.mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+        piece.mesh.scale.setScalar(0.75 + Math.random() * 0.7);
+        (piece.mesh.material as THREE.MeshBasicMaterial).opacity = 1;
         if (++spawned >= count) break;
       }
     };
@@ -600,14 +787,20 @@ export default function ToyBoard(props: BoardViewProps) {
         group.scale.setScalar(0.65);
         group.userData.cell = cell;
         boardRoot.add(group);
-        marks.set(cell, { group, player, spawnAt: now, fromCell: from, landed: false });
+        marks.set(cell, {
+          group,
+          player,
+          spawnAt: now,
+          fromCell: from,
+          landed: false,
+          lift: 0,
+        });
       }
     };
 
     const updateCamera = (aspect: number) => {
       let halfH = VIEW_SIZE / 2 / zoom;
       let halfW = halfH * aspect;
-      // Keep the whole diamond board visible on narrow / portrait canvases.
       const minHalfW = 5.5 / zoom;
       if (halfW < minHalfW) {
         const fit = minHalfW / halfW;
@@ -620,9 +813,9 @@ export default function ToyBoard(props: BoardViewProps) {
       camera.bottom = -halfH;
       camera.updateProjectionMatrix();
       camera.position.set(
-        CAMERA_TARGET.x + CAMERA_DISTANCE * Math.cos(ELEVATION) * Math.sin(azimuth),
-        CAMERA_TARGET.y + CAMERA_DISTANCE * Math.sin(ELEVATION),
-        CAMERA_TARGET.z + CAMERA_DISTANCE * Math.cos(ELEVATION) * Math.cos(azimuth)
+        CAMERA_TARGET.x + CAMERA_DISTANCE * Math.cos(elevation) * Math.sin(azimuth),
+        CAMERA_TARGET.y + CAMERA_DISTANCE * Math.sin(elevation),
+        CAMERA_TARGET.z + CAMERA_DISTANCE * Math.cos(elevation) * Math.cos(azimuth)
       );
       camera.lookAt(CAMERA_TARGET);
     };
@@ -656,6 +849,7 @@ export default function ToyBoard(props: BoardViewProps) {
       dragStart = { x: e.clientX, y: e.clientY, azimuth };
       dragMoved = false;
       renderer.domElement.setPointerCapture(e.pointerId);
+      if (isMenu) renderer.domElement.style.cursor = "grabbing";
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -666,11 +860,15 @@ export default function ToyBoard(props: BoardViewProps) {
           dragMoved = true;
           azimuth = dragStart.azimuth + (dx / 240) * HALF_PI;
           targetAzimuth = azimuth;
-          if (hoveredCell !== null) {
+          if (!isMenu && hoveredCell !== null) {
             hoveredCell = null;
             callbacksRef.current.onHoverCell(null);
           }
         }
+        return;
+      }
+      if (isMenu) {
+        renderer.domElement.style.cursor = "grab";
         return;
       }
       const cell = pickCell(e.clientX, e.clientY);
@@ -688,6 +886,11 @@ export default function ToyBoard(props: BoardViewProps) {
       if (renderer.domElement.hasPointerCapture(e.pointerId)) {
         renderer.domElement.releasePointerCapture(e.pointerId);
       }
+      if (isMenu) {
+        orbitResumeAt = performance.now() / 1000 + 2.4;
+        renderer.domElement.style.cursor = "grab";
+        return;
+      }
       if (wasDrag) {
         const quarter = Math.round((azimuth - BASE_AZIMUTH) / HALF_PI);
         const angle = ((quarter % 4) + 4) % 4;
@@ -700,7 +903,7 @@ export default function ToyBoard(props: BoardViewProps) {
     };
 
     const onPointerLeave = () => {
-      if (dragStart) return;
+      if (dragStart || isMenu) return;
       if (hoveredCell !== null) {
         hoveredCell = null;
         callbacksRef.current.onHoverCell(null);
@@ -709,10 +912,12 @@ export default function ToyBoard(props: BoardViewProps) {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (isMenu) return;
       targetZoom = THREE.MathUtils.clamp(targetZoom * (e.deltaY > 0 ? 0.92 : 1.08), 0.78, 1.55);
     };
 
     const canvas = renderer.domElement;
+    canvas.style.cursor = "grab";
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
@@ -722,7 +927,7 @@ export default function ToyBoard(props: BoardViewProps) {
 
     apiRef.current = {
       setViewAngle: (angle: number) => {
-        targetAzimuth = shortestTarget(targetAzimuth, BASE_AZIMUTH + angle * HALF_PI);
+        if (!isMenu) targetAzimuth = shortestTarget(targetAzimuth, BASE_AZIMUTH + angle * HALF_PI);
       },
     };
 
@@ -762,7 +967,7 @@ export default function ToyBoard(props: BoardViewProps) {
           boardRoot.add(ghost);
         }
 
-        // Scorekeeper mascots (blue upper-left, pink lower-right)
+        // Scorekeeper mascots (cobalt upper-left, coral lower-right)
         const makeScoreFigurine = (
           u: number,
           v: number,
@@ -799,12 +1004,13 @@ export default function ToyBoard(props: BoardViewProps) {
             shown: 0,
             displayed: 0,
             bumpAt: -10,
+            turnHopAt: -10,
             phase,
             spriteBaseY,
           };
         };
-        scoreX = makeScoreFigurine(-3.05, 3.05, "#3b82ff", "#1d55c9", "#fff6e8", "#2e7bff", 0);
-        scoreO = makeScoreFigurine(3.05, -3.05, "#ff6fa5", "#d94480", "#fff6f0", "#ff5f9c", 1.7);
+        scoreX = makeScoreFigurine(-3.05, 3.05, PALETTE.blue, "#1D58C4", "#FAF8F3", PALETTE.blue, 0);
+        scoreO = makeScoreFigurine(3.05, -3.05, PALETTE.pink, "#D63D6C", "#FFF6F2", PALETTE.pink, 1.7);
 
         // Garden props
         for (const entry of PROP_LAYOUT) {
@@ -852,7 +1058,7 @@ export default function ToyBoard(props: BoardViewProps) {
               prop.add(glow);
               glows.push(glow);
             }
-            fairyProps.push({ materials, glows, phase: entry.u * 0.9 + entry.v * 0.4 });
+            fairyProps.push({ group: prop, materials, glows, phase: entry.u * 0.9 + entry.v * 0.4 });
           } else if (entry.kind !== "fence" && entry.kind !== "stone") {
             const amount =
               entry.kind === "flower" ? 0.07 : entry.kind === "plant" ? 0.045 : entry.kind === "succulent" ? 0.028 : 0.02;
@@ -890,6 +1096,40 @@ export default function ToyBoard(props: BoardViewProps) {
           }
         }
 
+        // Victory petals / confetti (petal-shaped paper pieces)
+        const confettiGeo = new THREE.CircleGeometry(0.12, 5);
+        confettiGeo.scale(1, 0.6, 1);
+        const confettiPalette = [
+          PALETTE.blue,
+          PALETTE.pink,
+          PALETTE.yellow,
+          PALETTE.cream,
+          PALETTE.sage,
+          PALETTE.pinkGlow,
+        ];
+        for (let i = 0; i < CONFETTI_COUNT; i++) {
+          const mesh = new THREE.Mesh(
+            confettiGeo,
+            new THREE.MeshBasicMaterial({
+              color: confettiPalette[i % confettiPalette.length],
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 1,
+            })
+          );
+          mesh.visible = false;
+          worldRoot.add(mesh);
+          confetti.push({
+            mesh,
+            velocity: new THREE.Vector3(),
+            spin: new THREE.Vector3(),
+            born: 0,
+            life: 1,
+            active: false,
+            phase: 0,
+          });
+        }
+
         syncMarks(propsRef.current.board, performance.now() / 1000, propsRef.current.lastMove);
       })
       .catch(() => {
@@ -905,13 +1145,48 @@ export default function ToyBoard(props: BoardViewProps) {
       const dt = Math.min(now - lastFrame, 0.05);
       lastFrame = now;
 
-      if (!dragStart) azimuth += (targetAzimuth - azimuth) * Math.min(1, dt * 8);
-      zoom += (targetZoom - zoom) * Math.min(1, dt * 10);
+      if (isMenu) {
+        if (!reducedMotion) {
+          if (!dragStart && now >= orbitResumeAt) {
+            azimuth += dt * 0.062;
+            targetAzimuth = azimuth;
+          }
+          elevation = SCENIC_ELEVATION + Math.sin(now * 0.22) * 0.03;
+        }
+        zoom = SCENIC_ZOOM;
+      } else if (!introDone) {
+        // 700ms ease-out-cubic scenic → focused gameplay push-in.
+        const t = Math.min(1, Math.max(0, (now - introStartedAt) / 0.7));
+        const eased = easeOutCubic(t);
+        azimuth = scenicStart + (BASE_AZIMUTH - scenicStart) * eased;
+        targetAzimuth = BASE_AZIMUTH + propsRef.current.viewAngle * HALF_PI;
+        elevation = SCENIC_ELEVATION + (ELEVATION - SCENIC_ELEVATION) * eased;
+        zoom = SCENIC_ZOOM + (1 - SCENIC_ZOOM) * eased;
+        targetZoom = 1;
+        if (t >= 1) {
+          introDone = true;
+          azimuth = targetAzimuth;
+          elevation = ELEVATION;
+          zoom = 1;
+        }
+      } else {
+        if (!dragStart) azimuth += (targetAzimuth - azimuth) * Math.min(1, dt * 8);
+        zoom += (targetZoom - zoom) * Math.min(1, dt * 10);
+      }
       updateCamera(host.clientWidth / Math.max(host.clientHeight, 1));
 
       if (!models) return;
       const p = propsRef.current;
       syncMarks(p.board, now, p.lastMove);
+
+      // Turn change: the active scorekeeper does a little hop.
+      if (p.turn !== lastTurn) {
+        if (!p.winner && !p.draw) {
+          const figurine = p.turn === 1 ? scoreX : scoreO;
+          if (figurine) figurine.turnHopAt = now;
+        }
+        lastTurn = p.turn;
+      }
 
       // Signals: invalid shake, restart ripple, win, draw
       if (p.invalidSignal !== lastInvalidSignal) {
@@ -930,10 +1205,42 @@ export default function ToyBoard(props: BoardViewProps) {
         const center = new THREE.Vector3(0, 0.7, 0);
         burst(center, 28, PALETTE.yellow, now);
         burst(center, 20, p.winner === 1 ? PALETTE.blue : PALETTE.pink, now);
+        burstConfetti(center, CONFETTI_COUNT, now);
       }
       if (!p.winningLine) lastWinKey = "";
       if (p.draw && !lastDraw) drawAt = now;
       lastDraw = p.draw;
+
+      // Ambient instanced pollen & drifting petals
+      if (!reducedMotion && (pollenMesh.visible || petalMesh.visible)) {
+        for (let i = 0; i < POLLEN_COUNT; i++) {
+          const seed = pollenSeeds[i];
+          const t = now * seed.speed + seed.phase;
+          const x = Math.cos(seed.angle) * seed.radius + Math.sin(t) * seed.amp + Math.sin(t * 0.5 + 1) * 0.2;
+          const y = seed.y + Math.sin(t * 0.8 + 0.4) * 0.32;
+          const z = Math.sin(seed.angle) * seed.radius + Math.cos(t * 0.8) * seed.amp;
+          const s = seed.scale * (0.74 + 0.26 * Math.sin(t * 1.7));
+          driftDummy.position.set(x, y, z);
+          driftDummy.rotation.set(0, t, 0);
+          driftDummy.scale.setScalar(s);
+          driftDummy.updateMatrix();
+          pollenMesh.setMatrixAt(i, driftDummy.matrix);
+        }
+        pollenMesh.instanceMatrix.needsUpdate = true;
+        for (let i = 0; i < PETAL_COUNT; i++) {
+          const seed = petalSeeds[i];
+          const t = now * seed.speed + seed.phase;
+          const x = Math.cos(seed.angle) * seed.radius + Math.sin(t) * seed.amp * 1.35;
+          const y = seed.y + Math.sin(t * 0.9 + 0.8) * 0.42 - ((t * 0.12) % 0.6);
+          const z = Math.sin(seed.angle) * seed.radius + Math.cos(t * 0.7) * seed.amp;
+          driftDummy.position.set(x, y, z);
+          driftDummy.rotation.set(t * 0.7, t * 0.45, t * 1.1);
+          driftDummy.scale.setScalar(seed.scale);
+          driftDummy.updateMatrix();
+          petalMesh.setMatrixAt(i, driftDummy.matrix);
+        }
+        petalMesh.instanceMatrix.needsUpdate = true;
+      }
 
       // Cell pads: hover lift, shake, and restart ripple
       const rippleElapsed = now - rippleAt;
@@ -954,7 +1261,7 @@ export default function ToyBoard(props: BoardViewProps) {
           else shakeX = Math.sin(t * 58) * 0.14 * (1 - t);
           eachMaterial(pad, (mat) => {
             if (mat instanceof THREE.MeshStandardMaterial) {
-              mat.emissive.set("#ff6b6b");
+              mat.emissive.set("#FF7A7A");
               mat.emissiveIntensity = (1 - t) * 0.45;
             }
           });
@@ -970,78 +1277,96 @@ export default function ToyBoard(props: BoardViewProps) {
         pad.scale.set(s, 1, s);
       }
 
-      // Marks: drop + squash bounce, relocation hop, idle, selected, win/lose
+      // Marks: squash-stretch drop, parabolic hop + tilt, idle, selected, win pulse
       const winSet = new Set(p.winningLine ?? []);
       for (const [cell, entry] of marks) {
         const [x, , z] = cellWorldPosition(cell);
         const age = now - entry.spawnAt;
-        const duration = reducedMotion ? 0.14 : 0.58;
+        const duration = reducedMotion ? 0.14 : entry.fromCell !== null ? 0.62 : 0.56;
         const t = Math.min(1, age / duration);
+        const fallEnd = 0.72;
         let px = x;
         let pz = z;
         let py = MARK_Y;
         let scaleXZ = 1;
         let scaleY = 1;
         let spin = 0;
+        let tiltX = 0;
+        let tiltZ = 0;
+        let landedNow = false;
 
         if (entry.fromCell !== null) {
           const [fx, , fz] = cellWorldPosition(entry.fromCell);
           const eased = easeInOutCubic(t);
           px = THREE.MathUtils.lerp(fx, x, eased);
           pz = THREE.MathUtils.lerp(fz, z, eased);
-          py += Math.sin(t * Math.PI) * (reducedMotion ? 0.18 : 1.5);
-          spin = (1 - t) * Math.PI * 2;
+          const arc = Math.sin(t * Math.PI);
+          const hopHeight = reducedMotion ? 0.18 : 1.55;
+          py += arc * hopHeight;
+          spin = Math.sin(t * Math.PI) * 0.28;
+          tiltZ = arc * (reducedMotion ? 0.04 : 0.38) * (x >= fx ? 1 : -1);
+          tiltX = arc * (reducedMotion ? 0.03 : 0.22) * (z >= fz ? 1 : -1);
+          scaleY *= 1 + arc * (reducedMotion ? 0 : 0.14);
+          scaleXZ *= 1 - arc * (reducedMotion ? 0 : 0.06);
+          if (!entry.landed && t >= 0.9) landedNow = true;
+        } else if (t < fallEnd) {
+          const f = t / fallEnd;
+          const fall = 1 - f * f;
+          py += fall * (reducedMotion ? 0.25 : 2.5);
+          scaleY *= 1 + fall * (reducedMotion ? 0.05 : 0.28);
+          scaleXZ *= 1 - fall * (reducedMotion ? 0.02 : 0.11);
         } else {
-          py += (1 - easeOutBounce(t)) * (reducedMotion ? 0.25 : 2.5);
+          const b = Math.min(1, (t - fallEnd) / (1 - fallEnd));
+          const squash = Math.sin(b * Math.PI);
+          scaleXZ *= 1 + squash * 0.18;
+          scaleY *= 1 - squash * 0.22;
+          py += Math.sin(b * Math.PI) * (reducedMotion ? 0 : 0.1);
+          if (!entry.landed && t >= 0.74) landedNow = true;
         }
 
-        if (t >= 0.78 && t < 1 && !reducedMotion) {
-          const squash = Math.sin(((t - 0.78) / 0.22) * Math.PI);
-          scaleXZ = 1 + squash * 0.24;
-          scaleY = 1 - squash * 0.3;
-        }
-        if (!entry.landed && t >= 1) {
+        if (landedNow) {
           entry.landed = true;
-          burst(
-            new THREE.Vector3(x, 0.45, z),
-            entry.fromCell !== null ? 7 : 6,
-            entry.player === 1 ? PALETTE.blue : PALETTE.pink,
-            now
-          );
+          const color = entry.player === 1 ? PALETTE.blue : PALETTE.pink;
+          spawnLandingRing(new THREE.Vector3(x, 0.435, z), color, now);
+          burst(new THREE.Vector3(x, 0.45, z), entry.fromCell !== null ? 8 : 6, color, now);
         }
 
         const isSelected = p.phase === "target" && p.selected === cell;
         const isWin = winSet.has(cell);
         const isLoser = Boolean(p.winner) && p.winner !== entry.player;
 
+        const targetLift = isSelected && !p.winner ? 0.5 : 0;
+        entry.lift += (targetLift - entry.lift) * Math.min(1, dt * 12);
+        py += entry.lift;
+
         if (isLoser) {
-          // Losing symbols subtly deflate
           scaleXZ *= 0.93;
           scaleY *= 0.72;
           py -= 0.04;
         } else if (!reducedMotion && t >= 1) {
-          py += Math.sin(now * 2.3 + cell * 0.8) * 0.032;
-          entry.group.rotation.z = Math.sin(now * 1.8 + cell) * 0.04;
-        }
-
-        if (isSelected) {
-          entry.group.position.y = THREE.MathUtils.lerp(entry.group.position.y, py + 0.5, Math.min(1, dt * 12));
-          py = entry.group.position.y;
-          spin += now * 1.2;
-          scaleXZ *= 1.08;
-          scaleY *= 1.08;
-          if (!reducedMotion && Math.random() < dt * 5) {
-            burst(new THREE.Vector3(x, py + 0.35, z), 1, PALETTE.yellow, now);
+          if (isSelected) {
+            spin = Math.sin(now * 1.5 + cell) * 0.5;
+            tiltZ += Math.sin(now * 1.6 + cell) * 0.08;
+            scaleXZ *= 1.08;
+            scaleY *= 1.08;
+            if (Math.random() < dt * 5) {
+              burst(new THREE.Vector3(x, py + 0.35, z), 1, PALETTE.yellow, now);
+            }
+          } else if (!isWin && !p.winner) {
+            py += Math.sin(now * 2.3 + cell * 0.8) * 0.032;
+            tiltZ += Math.sin(now * 1.8 + cell) * 0.04;
           }
         }
 
-        if (isWin && t >= 1) {
+        if (isWin && !reducedMotion) {
           const idx = p.winningLine?.indexOf(cell) ?? 0;
-          const hop = reducedMotion ? 0.1 : Math.abs(Math.sin((now - winAt - idx * 0.13) * 5)) * 0.42;
+          const hop = Math.abs(Math.sin((now - winAt - idx * 0.13) * 5)) * 0.42;
           py += hop;
           spin += Math.sin(now * 4.8 + idx) * 0.14;
-          scaleXZ *= 1 + hop * 0.24;
-          scaleY *= 1 - hop * 0.1;
+          tiltZ += Math.sin(now * 5.2 + idx) * 0.1;
+          const pulse = 1.06 + Math.sin(now * 5.5 + idx) * 0.04;
+          scaleXZ *= pulse + hop * 0.24;
+          scaleY *= 1.02 - hop * 0.1 + Math.sin(now * 5.5 + idx) * 0.03;
         }
         if (shake && shake.cell === cell) {
           const st = (now - shake.at) / 0.42;
@@ -1050,12 +1375,26 @@ export default function ToyBoard(props: BoardViewProps) {
 
         entry.group.position.set(px, py, pz);
         entry.group.scale.set(scaleXZ, scaleY, scaleXZ);
-        entry.group.rotation.y = spin;
+        entry.group.rotation.set(tiltX, spin, tiltZ);
         setEmissive(
           entry.group,
           isWin ? (p.winner === 1 ? PALETTE.blue : PALETTE.pink) : isSelected ? PALETTE.yellow : "#000000",
           isWin ? 0.28 : isSelected ? 0.3 : 0
         );
+      }
+
+      // Landing sparkle rings
+      for (const ring of landingRings) {
+        if (!ring.active) continue;
+        const t = (now - ring.born) / 0.55;
+        if (t >= 1) {
+          ring.active = false;
+          ring.mesh.visible = false;
+          continue;
+        }
+        const eased = easeOutCubic(t);
+        ring.mesh.scale.setScalar(0.72 + eased * 1.05);
+        (ring.mesh.material as THREE.MeshBasicMaterial).opacity = Math.pow(1 - t, 1.5) * 0.92;
       }
 
       // Leaving marks pop away
@@ -1092,7 +1431,32 @@ export default function ToyBoard(props: BoardViewProps) {
         (particle.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
       }
 
-      // Gentle sway of garden plants and flowers
+      // Victory confetti / petals
+      for (const piece of confetti) {
+        if (!piece.active) continue;
+        const t = (now - piece.born) / piece.life;
+        if (t >= 1) {
+          piece.active = false;
+          piece.mesh.visible = false;
+          continue;
+        }
+        piece.velocity.y -= 3.1 * dt;
+        piece.velocity.x += Math.sin(now * 4.4 + piece.phase) * 0.7 * dt;
+        piece.velocity.z += Math.cos(now * 3.9 + piece.phase) * 0.6 * dt;
+        piece.mesh.position.addScaledVector(piece.velocity, dt);
+        if (piece.mesh.position.y < 0.18) {
+          piece.mesh.position.y = 0.18;
+          piece.velocity.y = Math.abs(piece.velocity.y) * 0.22;
+          piece.velocity.x *= 0.62;
+          piece.velocity.z *= 0.62;
+        }
+        piece.mesh.rotation.x += piece.spin.x * dt;
+        piece.mesh.rotation.y += piece.spin.y * dt;
+        piece.mesh.rotation.z += piece.spin.z * dt;
+        (piece.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (1 - t) * 2.4);
+      }
+
+      // Gentle sway of garden plants, flowers and fairy-light strings
       if (!reducedMotion) {
         for (const prop of swayProps) {
           prop.group.rotation.z = Math.sin(now * 1.6 + prop.phase) * prop.amount;
@@ -1103,6 +1467,7 @@ export default function ToyBoard(props: BoardViewProps) {
           for (const glow of fairy.glows) {
             (glow.material as THREE.SpriteMaterial).opacity = 0.44 + pulse * 0.3;
           }
+          fairy.group.rotation.z = Math.sin(now * 1.15 + fairy.phase) * 0.034;
         }
       }
 
@@ -1157,6 +1522,9 @@ export default function ToyBoard(props: BoardViewProps) {
           (ring.material as THREE.MeshBasicMaterial).color.set(
             p.winner === 1 ? PALETTE.blueGlow : PALETTE.pinkGlow
           );
+          const pulse = reducedMotion ? 0 : Math.sin(now * 6.5 - idx * 0.7);
+          ring.scale.setScalar(1 + pulse * 0.12);
+          (ring.material as THREE.MeshBasicMaterial).opacity = reducedMotion ? 0.85 : 0.68 + pulse * 0.25;
           ring.visible = true;
         });
       } else {
@@ -1180,7 +1548,7 @@ export default function ToyBoard(props: BoardViewProps) {
           (rippleElapsed < 0.6 ? Math.sin(rippleElapsed * 10) * Math.exp(-rippleElapsed * 4) * 0.025 : 0)
       );
 
-      // Scorekeeper mascots: count up, jump for joy, face the camera
+      // Scorekeeper mascots: count up, hop on turn change, idle bob, face the camera
       const updateScore = (
         entry: ScoreFigurine | null,
         target: number,
@@ -1200,15 +1568,22 @@ export default function ToyBoard(props: BoardViewProps) {
           entry.texture.dispose();
           entry.texture = nextTexture;
         }
-        const bumpElapsed = now - entry.bumpAt;
-        const progress = reducedMotion ? 1 : Math.min(1, bumpElapsed / 0.62);
-        const jump = progress < 1 ? Math.sin(progress * Math.PI) * 0.55 : 0;
+        const lastHop = Math.max(entry.bumpAt, entry.turnHopAt);
+        const hopElapsed = now - lastHop;
+        const progress = reducedMotion ? 1 : Math.min(1, hopElapsed / 0.62);
+        const jump = progress < 1 ? Math.sin(progress * Math.PI) * 0.62 : 0;
         const squash = progress < 1 ? Math.sin(progress * Math.PI * 2) * 0.08 : 0;
-        const idle = reducedMotion ? 0 : Math.sin(now * 2.1 + phaseOffset) * 0.018;
-        entry.group.position.y = GROUND_Y + jump;
-        entry.group.scale.set(1.04 * (1 - squash), 1.04 * (1 + idle + squash), 1.04 * (1 - squash));
-        entry.group.rotation.y = azimuth + (progress < 1 ? Math.sin(progress * Math.PI) * 0.9 : 0);
-        entry.sprite.position.y = entry.spriteBaseY + jump + idle * 0.5;
+        const idleBob = reducedMotion ? 0 : Math.sin(now * 2.0 + phaseOffset) * 0.038;
+        const idleSway = reducedMotion ? 0 : Math.sin(now * 1.4 + phaseOffset) * 0.025;
+        entry.group.position.y = GROUND_Y + jump + idleBob;
+        entry.group.scale.set(
+          1.04 * (1 - squash),
+          1.04 * (1 + squash + idleBob * 0.35),
+          1.04 * (1 - squash)
+        );
+        entry.group.rotation.y = azimuth + (progress < 1 ? Math.sin(progress * Math.PI) * 0.75 : 0);
+        entry.group.rotation.z = idleSway;
+        entry.sprite.position.y = entry.spriteBaseY + jump + idleBob * 1.5;
         entry.sprite.scale.setScalar(0.68 + (progress < 1 ? Math.sin(progress * Math.PI) * 0.08 : 0));
       };
       updateScore(scoreX, p.score.x, PALETTE.blue, 0.2);
@@ -1241,7 +1616,14 @@ export default function ToyBoard(props: BoardViewProps) {
         ring.geometry.dispose();
         (ring.material as THREE.Material).dispose();
       }
+      landingRingGeo.dispose();
+      landingRings.forEach((ring) => (ring.mesh.material as THREE.Material).dispose());
+      pollenGeo.dispose();
+      pollenMat.dispose();
+      petalGeo.dispose();
+      petalMat.dispose();
       particles.forEach((pt) => (pt.mesh.material as THREE.Material).dispose());
+      confetti.forEach((piece) => (piece.mesh.material as THREE.Material).dispose());
       scoreX?.texture.dispose();
       scoreO?.texture.dispose();
       glowTexture?.dispose();
@@ -1255,7 +1637,7 @@ export default function ToyBoard(props: BoardViewProps) {
   }, [props.viewAngle]);
 
   return (
-    <div className="board-host" ref={hostRef}>
+    <div className={`board-host${props.variant === "menu" ? " board-host--menu" : ""}`} ref={hostRef}>
       {loadError && (
         <div className="board-error" role="alert">
           Could not load the 3D garden models. Refresh to try again.
