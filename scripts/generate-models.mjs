@@ -29,21 +29,21 @@ const OUT = resolve(dirname(fileURLToPath(import.meta.url)), "../public/models")
 const mat = (name, color, roughness = 0.5, metalness = 0) =>
   new THREE.MeshStandardMaterial({ name, color, roughness, metalness });
 
-// Ceramic board + wood + brass
-const IVORY = mat("ivory", 0xfbf4e4, 0.3);
-const IVORY_SHADE = mat("ivory-shade", 0xe9dcc7, 0.55);
-const PAD = mat("pad", 0xfffbf2, 0.38);
-const WOOD = mat("wood", 0xb98255, 0.74);
-const WOOD_DARK = mat("wood-dark", 0x94643d, 0.82);
-const WOOD_LIGHT = mat("wood-light", 0xd7a97a, 0.72);
-const BRASS = mat("brass", 0xcaa351, 0.28, 0.82);
-const BRASS_LIGHT = mat("brass-light", 0xecd28e, 0.24, 0.7);
+// Ceramic board + wood + brass (warm satin stoneware, walnut, brushed brass)
+const IVORY = mat("ivory", 0xf6f1e7, 0.38);
+const IVORY_SHADE = mat("ivory-shade", 0xe7dbc4, 0.5);
+const PAD = mat("pad", 0xfbf5e8, 0.38);
+const WOOD = mat("wood", 0x6b452e, 0.55);
+const WOOD_DARK = mat("wood-dark", 0x543722, 0.6);
+const WOOD_LIGHT = mat("wood-light", 0x8a5f3f, 0.58);
+const BRASS = mat("brass", 0xd8b36a, 0.25, 0.85);
+const BRASS_LIGHT = mat("brass-light", 0xeccf8f, 0.22, 0.8);
 
 // Pieces
-const BLUE = mat("blue", 0x2e7bff, 0.14, 0.06);
-const BLUE_DARK = mat("blue-dark", 0x1554c8, 0.2);
-const PINK = mat("pink", 0xff6fa5, 0.32);
-const PINK_DARK = mat("pink-dark", 0xe04880, 0.38);
+const BLUE = mat("blue", 0x2c7af6, 0.14, 0.06);
+const BLUE_DARK = mat("blue-dark", 0x1b5bd6, 0.2);
+const PINK = mat("pink", 0xf2687d, 0.32);
+const PINK_DARK = mat("pink-dark", 0xd94f68, 0.38);
 const PIECE_HIGHLIGHT = mat("highlight", 0xffffff, 0.25);
 
 // Figurine (body / foot tinted at runtime per player)
@@ -74,8 +74,8 @@ const YELLOW = mat("yellow", 0xffd166, 0.45);
 const WIRE = mat("wire", 0x4a3b2f, 0.7);
 const BULB = new THREE.MeshStandardMaterial({
   name: "bulb",
-  color: 0xfff2c0,
-  emissive: 0xffbe45,
+  color: 0xffe394,
+  emissive: 0xffe394,
   emissiveIntensity: 1.6,
   roughness: 0.35,
 });
