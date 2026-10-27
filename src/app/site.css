@@ -837,10 +837,10 @@
 .menu-subtitle {
   margin-top: 16px;
   font-family: var(--font-body);
-  font-weight: 600;
-  font-size: clamp(13px, 1.3vw, 17px);
+  font-weight: 700;
+  font-size: clamp(12px, 1.2vw, 16px);
   line-height: 1.45;
-  letter-spacing: 0.005em;
+  letter-spacing: 0.22em;
   color: rgba(255, 253, 248, 0.97);
   text-shadow: 0 2px 14px rgba(38, 64, 36, 0.55);
   max-width: 34ch;
@@ -1214,8 +1214,8 @@
       rgba(255, 236, 214, 0) 2px,
       rgba(255, 236, 214, 0) 9px
     ),
-    linear-gradient(160deg, #7b5943 0%, #5c4033 58%, #4a3227 100%);
-  --tile-lip: #33221a;
+    linear-gradient(160deg, #856147 0%, #6b452e 58%, #543722 100%);
+  --tile-lip: #3a2817;
   --tile-border: rgba(255, 240, 220, 0.22);
   --tile-highlight: rgba(255, 236, 214, 0.42);
   --tile-fg: #fff7ec;
@@ -1234,8 +1234,8 @@
 .dock-tile--cobalt {
   --tile-bg:
     radial-gradient(120% 120% at 16% 0%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 55%),
-    linear-gradient(160deg, #4f94ff 0%, #2b7fff 58%, #216bdc 100%);
-  --tile-lip: #184fa6;
+    linear-gradient(160deg, #5d9bff 0%, #2c7af6 58%, #2163d6 100%);
+  --tile-lip: #1a4fa3;
   --tile-border: rgba(255, 255, 255, 0.32);
   --tile-highlight: rgba(255, 255, 255, 0.46);
   --tile-fg: #ffffff;
@@ -1243,12 +1243,12 @@
 
 .dock-tile--clay {
   --tile-bg:
-    radial-gradient(120% 120% at 16% 0%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 60%),
-    linear-gradient(160deg, #fffdf8 0%, #f5eee1 100%);
-  --tile-lip: #d5c8b2;
-  --tile-border: rgba(92, 64, 51, 0.16);
-  --tile-highlight: #ffffff;
-  --tile-fg: var(--walnut-deep);
+    radial-gradient(120% 120% at 16% 0%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(160deg, #ff8fab 0%, #f2687d 58%, #e14f6d 100%);
+  --tile-lip: #b93a55;
+  --tile-border: rgba(255, 240, 244, 0.34);
+  --tile-highlight: rgba(255, 255, 255, 0.48);
+  --tile-fg: #ffffff;
 }
 
 .dock-tile-wrap:active .dock-tile,
@@ -1302,7 +1302,7 @@
 }
 
 .dock-tile--clay .dock-tile__icon {
-  background: var(--coral-soft);
+  background: rgba(255, 255, 255, 0.92);
   color: var(--coral-deep);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.8),
@@ -1509,9 +1509,9 @@
 .floating-shortcut {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 14px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
   border: 1px solid var(--line);
   background: rgba(255, 253, 248, 0.9);
   color: var(--walnut);
@@ -1883,7 +1883,7 @@
 .squishy-restart {
   flex: 1;
   border-color: rgba(255, 240, 220, 0.2);
-  background: linear-gradient(180deg, #6f5240 0%, #5c4033 100%);
+  background: linear-gradient(180deg, #7d5a40 0%, #6b452e 100%);
   color: #fff7ec;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
@@ -2279,7 +2279,7 @@
   padding: 8px 16px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(180deg, #6f5240 0%, #5c4033 100%);
+  background: linear-gradient(180deg, #7d5a40 0%, #6b452e 100%);
   color: #fff7ec;
   font-family: var(--font-display);
   font-weight: 600;
@@ -5470,6 +5470,7 @@
   }
 
   .mode-dock {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 
