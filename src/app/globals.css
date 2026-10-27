@@ -9,7 +9,7 @@
   --ivory-soft: #f4efe4;
   --ivory-deep: #ebe2d2;
   --paper: #fffdf8;
-  --walnut: #5c4033;
+  --walnut: #6b452e;
   --walnut-deep: #3f2b22;
   --walnut-soft: #8a6b58;
   --ink: #3b2a21;
@@ -18,10 +18,10 @@
   --sage: #6b9e78;
   --sage-deep: #4c7a5b;
   --sage-soft: #e4efe2;
-  --cobalt: #2b7fff;
+  --cobalt: #2c7af6;
   --cobalt-deep: #1d5fcc;
   --cobalt-soft: #e4eeff;
-  --coral: #ff5c8d;
+  --coral: #f2687d;
   --coral-deep: #d94372;
   --coral-soft: #ffe5ec;
   --gold: #e2a43b;
@@ -143,7 +143,7 @@ textarea::placeholder {
 }
 
 ::selection {
-  background: rgba(43, 127, 255, 0.18);
+  background: rgba(44, 122, 246, 0.18);
   color: var(--walnut-deep);
 }
 
