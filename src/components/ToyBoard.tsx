@@ -95,7 +95,17 @@ type ScoreFigurine = {
   spriteBaseY: number;
 };
 
-type SwayProp = { group: THREE.Group; phase: number; amount: number };
+type InstancedSway = {
+  mesh: THREE.InstancedMesh;
+  partMatrix: THREE.Matrix4;
+  index: number;
+  x: number;
+  z: number;
+  rotY: number;
+  scale: number;
+  phase: number;
+  amount: number;
+};
 
 type FairyProp = {
   group: THREE.Group;
@@ -274,6 +284,29 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
           physical.userData.baseColor = physical.color.clone();
           physical.userData.baseEmissiveIntensity = 0;
           cached = physical;
+        } else if (mat instanceof THREE.MeshStandardMaterial) {
+          // Procedural PBR grain for the ceramic board and walnut timber.
+          const standard = cached as THREE.MeshStandardMaterial;
+          const surfaces = getSurfaceTextures();
+          if (surfaces && (mat.name === "ivory" || mat.name === "ivory-shade" || mat.name === "pad")) {
+            standard.map = surfaces.ivory;
+            standard.roughnessMap = surfaces.ivory;
+            standard.bumpMap = surfaces.ivory;
+            standard.bumpScale = 0.015;
+            standard.needsUpdate = true;
+          } else if (surfaces && (mat.name === "wood" || mat.name === "wood-dark" || mat.name === "wood-light")) {
+            standard.map = surfaces.wood;
+            standard.bumpMap = surfaces.wood;
+            standard.bumpScale = 0.02;
+            standard.needsUpdate = true;
+          }
+          if (mat.name === "brass") {
+            standard.metalness = 0.85;
+            standard.roughness = 0.25;
+          } else if (mat.name === "brass-light") {
+            standard.metalness = 0.8;
+            standard.roughness = 0.22;
+          }
         }
         cache.set(mat, cached);
       }
@@ -367,6 +400,153 @@ function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
   return texture;
 }
 
+/** Seeded canvas texture helper: warm stoneware speckle for ivory ceramic. */
+function makeIvoryTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 256, 256);
+    const rand = makeRandom(9182);
+    for (let i = 0; i < 1100; i++) {
+      const a = 0.03 + rand() * 0.09;
+      ctx.fillStyle = rand() > 0.5 ? `rgba(166, 134, 92, ${a})` : `rgba(255, 252, 244, ${a + 0.04})`;
+      ctx.beginPath();
+      ctx.arc(rand() * 256, rand() * 256, 0.6 + rand() * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(0.45, 0.45);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/** Warm walnut grain: near-white base so material colour carries the tone. */
+function makeWoodTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 256, 256);
+    const rand = makeRandom(4417);
+    for (let i = 0; i < 46; i++) {
+      const y = rand() * 256;
+      const amp = 2 + rand() * 5;
+      const dark = rand() > 0.42;
+      ctx.strokeStyle = dark ? `rgba(84, 52, 30, ${0.05 + rand() * 0.12})` : `rgba(255, 240, 214, ${0.06 + rand() * 0.1})`;
+      ctx.lineWidth = 0.8 + rand() * 2.4;
+      ctx.beginPath();
+      for (let x = 0; x <= 256; x += 16) {
+        const yy = y + Math.sin((x / 256) * Math.PI * 2 + i) * amp;
+        if (x === 0) ctx.moveTo(x, yy);
+        else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(0.6, 0.6);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/** Sunlit lawn: sage-to-olive radial falloff with fine blade speckle. */
+function makeGrassTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const grad = ctx.createRadialGradient(256, 256, 40, 256, 256, 256);
+    grad.addColorStop(0, "#B9D9A8");
+    grad.addColorStop(0.55, "#A9CE9B");
+    grad.addColorStop(1, "#8DBB82");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+    const rand = makeRandom(7311);
+    for (let i = 0; i < 5200; i++) {
+      const x = rand() * 512;
+      const y = rand() * 512;
+      const light = rand() > 0.52;
+      ctx.strokeStyle = light ? `rgba(214, 240, 190, ${0.12 + rand() * 0.22})` : `rgba(96, 140, 84, ${0.1 + rand() * 0.2})`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rand() - 0.5) * 3, y - 2 - rand() * 4);
+      ctx.stroke();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/** Flagstone patio: warm-grey bevelled cobbles over mossy gaps. */
+function makeStoneTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#6B7C54";
+    ctx.fillRect(0, 0, 512, 512);
+    const rand = makeRandom(2059);
+    const tones = ["#BFB49E", "#B0A487", "#CBC1AB", "#A99C82", "#BCAF97", "#BEB296"];
+    for (let i = 0; i < 150; i++) {
+      const x = rand() * 512;
+      const y = rand() * 512;
+      const rx = 26 + rand() * 30;
+      const ry = rx * (0.62 + rand() * 0.3);
+      const rot = rand() * Math.PI;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.fillStyle = tones[Math.floor(rand() * tones.length)];
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255, 252, 240, 0.18)";
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.22, -ry * 0.34, rx * 0.52, ry * 0.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    for (let i = 0; i < 700; i++) {
+      ctx.fillStyle = `rgba(84, 102, 62, ${0.08 + rand() * 0.16})`;
+      ctx.beginPath();
+      ctx.arc(rand() * 512, rand() * 512, 1 + rand() * 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+let sharedSurfaceTextures: { ivory: THREE.CanvasTexture; wood: THREE.CanvasTexture } | null = null;
+function getSurfaceTextures() {
+  if (typeof document === "undefined") return null;
+  if (!sharedSurfaceTextures) {
+    sharedSurfaceTextures = { ivory: makeIvoryTexture(), wood: makeWoodTexture() };
+  }
+  return sharedSurfaceTextures;
+}
+
 function makeGlowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 64;
@@ -432,35 +612,83 @@ export default function ToyBoard(props: BoardViewProps) {
       window.matchMedia("(pointer: coarse)").matches;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compactDevice ? 1.5 : 2));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // PCFSoftShadowMap was removed in three r188; PCF + radius is the soft path.
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.08;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.className = "board-canvas";
     renderer.domElement.setAttribute("aria-label", "3D garden game board");
     host.appendChild(renderer.domElement);
 
-    // Soft natural daylight
-    scene.add(new THREE.HemisphereLight(0xfffbf0, 0x9bc992, 1.06));
-    const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.15);
+    // Golden-hour atmosphere: exp² haze matched to a gradient sky dome so
+    // the horizon melts away instead of cutting against a flat field.
+    scene.fog = new THREE.FogExp2(0xeae5c2, 0.011);
+    const skyGeometry = new THREE.SphereGeometry(58, 32, 20);
+    const skyMaterial = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0xcfe7ef) },
+        horizonColor: { value: new THREE.Color(0xeae5c2) },
+        groundColor: { value: new THREE.Color(0xb7c99b) },
+        sunColor: { value: new THREE.Color(0xfff0d4) },
+        sunDir: { value: new THREE.Vector3(6.5, 14, 7.5).normalize() },
+      },
+      vertexShader: `
+        varying vec3 vWorldDirection;
+        void main() {
+          vWorldDirection = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 horizonColor;
+        uniform vec3 groundColor;
+        uniform vec3 sunColor;
+        uniform vec3 sunDir;
+        varying vec3 vWorldDirection;
+        void main() {
+          vec3 dir = normalize(vWorldDirection);
+          float h = dir.y;
+          vec3 col = h > 0.0
+            ? mix(horizonColor, topColor, pow(h, 0.65))
+            : mix(horizonColor, groundColor, pow(-h, 0.7));
+          float sun = pow(max(dot(dir, sunDir), 0.0), 8.0);
+          col += sunColor * sun * 0.35;
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(skyGeometry, skyMaterial);
+    skyDome.renderOrder = -1;
+    scene.add(skyDome);
+
+    // 3-point golden-hour rig: warm key, sky/ground hemisphere, warm rim.
+    scene.add(new THREE.HemisphereLight(0xd6eeff, 0x7d9b62, 0.92));
+    const keyLight = new THREE.DirectionalLight(0xfff0d4, 2.2);
     keyLight.position.set(6.5, 14, 7.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(compactDevice ? 1024 : 2048, compactDevice ? 1024 : 2048);
-    keyLight.shadow.camera.left = -11;
-    keyLight.shadow.camera.right = 11;
-    keyLight.shadow.camera.top = 11;
-    keyLight.shadow.camera.bottom = -11;
+    keyLight.shadow.camera.left = -9;
+    keyLight.shadow.camera.right = 9;
+    keyLight.shadow.camera.top = 9;
+    keyLight.shadow.camera.bottom = -9;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 40;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.03;
+    keyLight.shadow.radius = 4;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xd8ecff, 0.62);
+    const fillLight = new THREE.DirectionalLight(0xd6eeff, 0.5);
     fillLight.position.set(-8, 9, -6);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xfff0d2, 0.4);
+    const rimLight = new THREE.DirectionalLight(0xffe3b3, 0.45);
     rimLight.position.set(-2, 7, -10);
     scene.add(rimLight);
 
@@ -470,7 +698,8 @@ export default function ToyBoard(props: BoardViewProps) {
     scene.add(worldRoot);
 
     // --- Lush miniature lawn ------------------------------------------------
-    const lawnMat = new THREE.MeshStandardMaterial({ color: PALETTE.grass, roughness: 0.94 });
+    const grassTexture = makeGrassTexture();
+    const lawnMat = new THREE.MeshStandardMaterial({ map: grassTexture, color: 0xffffff, roughness: 0.95 });
     const lawn = new THREE.Mesh(new THREE.CylinderGeometry(16, 15.6, 0.5, 72), lawnMat);
     lawn.position.y = GROUND_Y - 0.25;
     lawn.receiveShadow = true;
@@ -503,6 +732,25 @@ export default function ToyBoard(props: BoardViewProps) {
       patch.receiveShadow = true;
       worldRoot.add(patch);
     }
+
+    // --- Flagstone patio grounding the board in the miniature courtyard ---
+    const patioTexture = makeStoneTexture();
+    const patioSlabMat = new THREE.MeshStandardMaterial({ color: 0xb7ab93, roughness: 0.92 });
+    const patioSlab = new THREE.Mesh(new THREE.CylinderGeometry(5.08, 5.3, 0.11, 56), patioSlabMat);
+    patioSlab.position.y = GROUND_Y + 0.005;
+    patioSlab.receiveShadow = true;
+    worldRoot.add(patioSlab);
+    const patioMat = new THREE.MeshStandardMaterial({
+      map: patioTexture,
+      bumpMap: patioTexture,
+      bumpScale: 0.03,
+      roughness: 0.9,
+    });
+    const patio = new THREE.Mesh(new THREE.CircleGeometry(5.06, 56), patioMat);
+    patio.rotation.x = -Math.PI / 2;
+    patio.position.y = GROUND_Y + 0.062;
+    patio.receiveShadow = true;
+    worldRoot.add(patio);
 
     // --- Ambient pollen & petals (low-count instanced drift) ----------------
     const ambientRandom = makeRandom(73129);
@@ -665,7 +913,13 @@ export default function ToyBoard(props: BoardViewProps) {
     const leaving: LeavingMark[] = [];
     const particles: Particle[] = [];
     const confetti: ConfettiPiece[] = [];
-    const swayProps: SwayProp[] = [];
+    const instancedSway: InstancedSway[] = [];
+    const instancedSwayMeshes: THREE.InstancedMesh[] = [];
+    const swayMatrix = new THREE.Matrix4();
+    const swayQuat = new THREE.Quaternion();
+    const swayEuler = new THREE.Euler();
+    const swayPos = new THREE.Vector3();
+    const swayScaleVec = new THREE.Vector3();
     const fairyProps: FairyProp[] = [];
     let scoreX: ScoreFigurine | null = null;
     let scoreO: ScoreFigurine | null = null;
@@ -1012,21 +1266,99 @@ export default function ToyBoard(props: BoardViewProps) {
         scoreX = makeScoreFigurine(-3.05, 3.05, PALETTE.blue, "#1D58C4", "#FAF8F3", PALETTE.blue, 0);
         scoreO = makeScoreFigurine(3.05, -3.05, PALETTE.pink, "#D63D6C", "#FFF6F2", PALETTE.pink, 1.7);
 
-        // Garden props
+        // Garden props: static kinds batch into one InstancedMesh per model
+        // part (one draw call per part, not per prop). Fairy strings stay
+        // cloned because their bulbs pulse and carry glow sprites.
+        const swayAmounts: Partial<Record<PropKind, number>> = {
+          flower: 0.07,
+          plant: 0.045,
+          succulent: 0.028,
+          bush: 0.02,
+        };
+        const instancedKinds: PropKind[] = ["fence", "plant", "succulent", "bush", "flower", "stone"];
+        for (const kind of instancedKinds) {
+          const entries = PROP_LAYOUT.filter((entry) => entry.kind === kind);
+          const template = models[`${kind}.glb`];
+          if (!template || entries.length === 0) continue;
+          template.updateMatrixWorld(true);
+          const matCache = new Map<THREE.Material, THREE.Material>();
+          const clonePropMaterial = (source: THREE.Material): THREE.Material => {
+            let cached = matCache.get(source);
+            if (!cached) {
+              cached = source.clone();
+              const surfaces = getSurfaceTextures();
+              if (surfaces && cached instanceof THREE.MeshStandardMaterial) {
+                if (source.name === "wood" || source.name === "wood-dark" || source.name === "wood-light") {
+                  cached.map = surfaces.wood;
+                  cached.bumpMap = surfaces.wood;
+                  cached.bumpScale = 0.02;
+                  cached.needsUpdate = true;
+                }
+              }
+              matCache.set(source, cached);
+            }
+            return cached;
+          };
+          const parts: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material; matrix: THREE.Matrix4 }> = [];
+          template.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
+            const material = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+            if (!material) return;
+            parts.push({ geometry: obj.geometry, material: clonePropMaterial(material), matrix: obj.matrixWorld.clone() });
+          });
+          const placements = entries.map((entry) => {
+            const [x, z] = groundToWorld(entry.u, entry.v);
+            return {
+              x,
+              z,
+              rotY: kind === "fence" ? ROT_U + (entry.rot ?? 0) : (entry.u + entry.v) * 0.7,
+              scale: entry.s ?? 1,
+              phase: entry.u * 0.7 + entry.v * 0.4,
+            };
+          });
+          const amount = swayAmounts[kind];
+          for (const part of parts) {
+            const mesh = new THREE.InstancedMesh(part.geometry, part.material, placements.length);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.frustumCulled = false;
+            placements.forEach((placement, index) => {
+              const entryMatrix = new THREE.Matrix4().compose(
+                new THREE.Vector3(placement.x, GROUND_Y, placement.z),
+                new THREE.Quaternion().setFromEuler(new THREE.Euler(0, placement.rotY, 0)),
+                new THREE.Vector3().setScalar(placement.scale)
+              );
+              mesh.setMatrixAt(index, entryMatrix.multiply(part.matrix));
+              if (amount) {
+                instancedSway.push({
+                  mesh,
+                  partMatrix: part.matrix,
+                  index,
+                  x: placement.x,
+                  z: placement.z,
+                  rotY: placement.rotY,
+                  scale: placement.scale,
+                  phase: placement.phase,
+                  amount,
+                });
+              }
+            });
+            mesh.instanceMatrix.needsUpdate = true;
+            if (amount && !instancedSwayMeshes.includes(mesh)) instancedSwayMeshes.push(mesh);
+            worldRoot.add(mesh);
+          }
+        }
+
         for (const entry of PROP_LAYOUT) {
-          const file = entry.kind === "fairy" ? "fairy-lights.glb" : `${entry.kind}.glb`;
-          const template = models[file];
+          if (entry.kind !== "fairy") continue;
+          const template = models["fairy-lights.glb"];
           if (!template) continue;
           const prop = cloneModel(template);
           const [x, z] = groundToWorld(entry.u, entry.v);
           const scale = entry.s ?? 1;
           prop.scale.setScalar(scale);
           prop.position.set(x, GROUND_Y, z);
-          if (entry.kind === "fence" || entry.kind === "fairy") {
-            prop.rotation.y = ROT_U + (entry.rot ?? 0);
-          } else {
-            prop.rotation.y = (entry.u + entry.v) * 0.7;
-          }
+          prop.rotation.y = ROT_U + (entry.rot ?? 0);
           worldRoot.add(prop);
 
           if (entry.kind === "fairy") {
@@ -1059,10 +1391,6 @@ export default function ToyBoard(props: BoardViewProps) {
               glows.push(glow);
             }
             fairyProps.push({ group: prop, materials, glows, phase: entry.u * 0.9 + entry.v * 0.4 });
-          } else if (entry.kind !== "fence" && entry.kind !== "stone") {
-            const amount =
-              entry.kind === "flower" ? 0.07 : entry.kind === "plant" ? 0.045 : entry.kind === "succulent" ? 0.028 : 0.02;
-            swayProps.push({ group: prop, phase: entry.u * 0.7 + entry.v * 0.4, amount });
           }
         }
 
@@ -1458,9 +1786,16 @@ export default function ToyBoard(props: BoardViewProps) {
 
       // Gentle sway of garden plants, flowers and fairy-light strings
       if (!reducedMotion) {
-        for (const prop of swayProps) {
-          prop.group.rotation.z = Math.sin(now * 1.6 + prop.phase) * prop.amount;
+        for (const record of instancedSway) {
+          const swayAngle = Math.sin(now * 1.6 + record.phase) * record.amount;
+          swayEuler.set(0, record.rotY, swayAngle);
+          swayQuat.setFromEuler(swayEuler);
+          swayPos.set(record.x, GROUND_Y, record.z);
+          swayScaleVec.setScalar(record.scale);
+          swayMatrix.compose(swayPos, swayQuat, swayScaleVec);
+          record.mesh.setMatrixAt(record.index, swayMatrix.multiply(record.partMatrix));
         }
+        for (const mesh of instancedSwayMeshes) mesh.instanceMatrix.needsUpdate = true;
         for (const fairy of fairyProps) {
           const pulse = 0.5 + Math.sin(now * 2.1 + fairy.phase) * 0.5;
           for (const mat of fairy.materials) mat.emissiveIntensity = 1.25 + pulse * 0.75;
@@ -1553,7 +1888,8 @@ export default function ToyBoard(props: BoardViewProps) {
         entry: ScoreFigurine | null,
         target: number,
         accent: string,
-        phaseOffset: number
+        phaseOffset: number,
+        celebrate: boolean
       ) => {
         if (!entry) return;
         if (target > entry.shown) entry.bumpAt = now;
@@ -1575,19 +1911,25 @@ export default function ToyBoard(props: BoardViewProps) {
         const squash = progress < 1 ? Math.sin(progress * Math.PI * 2) * 0.08 : 0;
         const idleBob = reducedMotion ? 0 : Math.sin(now * 2.0 + phaseOffset) * 0.038;
         const idleSway = reducedMotion ? 0 : Math.sin(now * 1.4 + phaseOffset) * 0.025;
-        entry.group.position.y = GROUND_Y + jump + idleBob;
+        // Victory: the winning scorekeeper keeps celebrating in a jump loop.
+        const victoryJump =
+          celebrate && !reducedMotion ? Math.abs(Math.sin(now * 5.2 + phaseOffset * 2)) * 0.5 : 0;
+        entry.group.position.y = GROUND_Y + jump + idleBob + victoryJump;
         entry.group.scale.set(
           1.04 * (1 - squash),
           1.04 * (1 + squash + idleBob * 0.35),
           1.04 * (1 - squash)
         );
-        entry.group.rotation.y = azimuth + (progress < 1 ? Math.sin(progress * Math.PI) * 0.75 : 0);
+        entry.group.rotation.y =
+          azimuth +
+          (progress < 1 ? Math.sin(progress * Math.PI) * 0.75 : 0) +
+          (celebrate && !reducedMotion ? Math.sin(now * 5.2 + phaseOffset * 2) * 0.3 : 0);
         entry.group.rotation.z = idleSway;
         entry.sprite.position.y = entry.spriteBaseY + jump + idleBob * 1.5;
         entry.sprite.scale.setScalar(0.68 + (progress < 1 ? Math.sin(progress * Math.PI) * 0.08 : 0));
       };
-      updateScore(scoreX, p.score.x, PALETTE.blue, 0.2);
-      updateScore(scoreO, p.score.o, PALETTE.pink, 1.7);
+      updateScore(scoreX, p.score.x, PALETTE.blue, 0.2, p.winner === 1);
+      updateScore(scoreO, p.score.o, PALETTE.pink, 1.7, p.winner === 2);
 
       renderer.render(scene, camera);
     };
@@ -1608,6 +1950,14 @@ export default function ToyBoard(props: BoardViewProps) {
       hitMaterial.dispose();
       lawn.geometry.dispose();
       lawnMat.dispose();
+      grassTexture.dispose();
+      skyGeometry.dispose();
+      skyMaterial.dispose();
+      patioSlab.geometry.dispose();
+      patioSlabMat.dispose();
+      patio.geometry.dispose();
+      patioMat.dispose();
+      patioTexture.dispose();
       lawnRim.geometry.dispose();
       lawnRimMat.dispose();
       patchGeometry.dispose();
