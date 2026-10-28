@@ -20,6 +20,7 @@ import { useAudio } from "@/providers/AudioProvider";
 import { EASE_OUT_EXPO, OPACITY_FADE, panelReveal, SPRING_TACTILE } from "@/lib/motion";
 
 const NAV_ITEMS = [
+  { href: "/play", label: "Play", key: "play" },
   { href: "/rules", label: "Rules", key: "rules" },
   { href: "/leaderboard", label: "Leaderboard", key: "leaderboard" },
 ] as const;
@@ -44,8 +45,8 @@ function Brand() {
         <svg viewBox="0 0 44 44" fill="none">
           <rect x="2" y="2" width="40" height="40" rx="14" fill="#FFFDF8" />
           <rect x="2.75" y="2.75" width="38.5" height="38.5" rx="13.25" stroke="rgba(92,64,51,0.16)" strokeWidth="1.5" />
-          <path d="M15 15 29 29M29 15 15 29" stroke="#2B7FFF" strokeWidth="4.6" strokeLinecap="round" />
-          <circle cx="22" cy="22" r="11" stroke="#FF5C8D" strokeWidth="3.2" fill="none" />
+          <path d="M15 15 29 29M29 15 15 29" stroke="#2C7AF6" strokeWidth="4.6" strokeLinecap="round" />
+          <circle cx="22" cy="22" r="11" stroke="#F2687D" strokeWidth="3.2" fill="none" />
         </svg>
       </span>
       <span className="brand__name">Triad</span>
@@ -216,7 +217,13 @@ export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: numb
   const { toggleMute } = useAudio();
   const reduced = useReducedMotion();
   const derivedActive: ActiveKey =
-    pathname === "/rules" ? "rules" : pathname === "/leaderboard" ? "leaderboard" : null;
+    pathname === "/rules"
+      ? "rules"
+      : pathname === "/leaderboard"
+        ? "leaderboard"
+        : pathname?.startsWith("/play")
+          ? "play"
+          : null;
 
   // Global M shortcut keeps header audio and in-game SFX mute in sync.
   useEffect(() => {

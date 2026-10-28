@@ -288,7 +288,7 @@ export default function MainMenu() {
           animate={{ opacity: 1 }}
           transition={reduced ? OPACITY_FADE : { duration: 0.55, ease: EASE_OUT_EXPO, delay: ENTRANCE.title + 0.08 }}
         >
-          Place three. Hop to line up. Win the garden.
+          THE THREE-PIECE TWIST
         </motion.p>
       </section>
 
