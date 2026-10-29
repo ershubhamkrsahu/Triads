@@ -582,8 +582,10 @@ export function AudioProvider({ children }: { children: ReactNode }) {
                     [1180, 0.012, 0.05, "triangle", 0.012],
                   ]
                 : [
-                    [587.33, 0, 0.1, "sine", 0.045],
-                    [880, 0.06, 0.14, "sine", 0.035],
+                    // Ceramic tap on landing, then the soft placement pop.
+                    [2093, 0, 0.045, "sine", 0.02],
+                    [587.33, 0.01, 0.1, "sine", 0.045],
+                    [880, 0.07, 0.14, "sine", 0.035],
                   ];
       for (const [freq, offset, dur, wave, peak] of notes) {
         const osc = ctx.createOscillator();
