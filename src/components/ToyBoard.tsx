@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
+  WIN_LINES,
   type Board,
   type Cell,
   type Move,
   type Phase,
   type Player,
 } from "@/lib/game";
+import { FigurineAnimator } from "@/lib/figurine-animator";
 import {
   GROUND_Y,
   MARK_Y,
@@ -43,6 +45,10 @@ export interface BoardViewProps {
   onCellClick: (cell: Cell) => void;
   onHoverCell: (cell: Cell | null) => void;
   onViewAngleChange: (angle: number) => void;
+  /** Fired when a figurine is poked (raycast click), with its side. */
+  onFigurinePoke?: (player: Player) => void;
+  /** True while the pointer rests on the Rematch / Play again button. */
+  rematchHover?: boolean;
 }
 
 type MarkEntry = {
@@ -89,10 +95,23 @@ type ScoreFigurine = {
   texture: THREE.CanvasTexture;
   shown: number;
   displayed: number;
-  bumpAt: number;
-  turnHopAt: number;
   phase: number;
   spriteBaseY: number;
+  side: Player;
+  posX: number;
+  posZ: number;
+  animator: FigurineAnimator;
+  body: THREE.Group | null;
+  leftArm: THREE.Group | null;
+  rightArm: THREE.Group | null;
+  face: THREE.Group | null;
+  eyeLeft: THREE.Group | null;
+  eyeRight: THREE.Group | null;
+  topper: THREE.Group | null;
+  sibling: ScoreFigurine | null;
+  wasThreatened: boolean;
+  wasSelected: boolean;
+  wasRematchHover: boolean;
 };
 
 type InstancedSway = {
@@ -571,12 +590,12 @@ export default function ToyBoard(props: BoardViewProps) {
   const apiRef = useRef<{ setViewAngle: (angle: number) => void } | null>(null);
   const [loadError, setLoadError] = useState(false);
 
-  const { onCellClick, onHoverCell, onViewAngleChange } = props;
-  const callbacksRef = useRef({ onCellClick, onHoverCell, onViewAngleChange });
+  const { onCellClick, onHoverCell, onViewAngleChange, onFigurinePoke } = props;
+  const callbacksRef = useRef({ onCellClick, onHoverCell, onViewAngleChange, onFigurinePoke });
 
   useEffect(() => {
     propsRef.current = props;
-    callbacksRef.current = { onCellClick, onHoverCell, onViewAngleChange };
+    callbacksRef.current = { onCellClick, onHoverCell, onViewAngleChange, onFigurinePoke };
   });
 
   useEffect(() => {
@@ -935,6 +954,30 @@ export default function ToyBoard(props: BoardViewProps) {
     let drawAt = -10;
     let lastDraw = false;
     let lastTurn: Player = propsRef.current.turn;
+    let lastMoveAt = performance.now() / 1000;
+    let lastSeenMoveCount = propsRef.current.moveCount;
+    let prevWinner: Player | null = null;
+    const threatProbe: { cell: number } = { cell: -1 };
+
+    /** First empty cell that completes a line for `player`, or -1. No allocs. */
+    const findThreatCell = (board: Board, player: Player, out: { cell: number }): boolean => {
+      out.cell = -1;
+      for (const line of WIN_LINES) {
+        let mine = 0;
+        let empty = -1;
+        let blocked = false;
+        for (const cell of line) {
+          if (board[cell] === player) mine++;
+          else if (board[cell] === 0) empty = cell;
+          else blocked = true;
+        }
+        if (mine === 2 && empty >= 0 && !blocked) {
+          out.cell = empty;
+          return true;
+        }
+      }
+      return false;
+    };
 
     const spawnLandingRing = (position: THREE.Vector3, color: string, time: number) => {
       if (reducedMotion) return;
@@ -1140,16 +1183,47 @@ export default function ToyBoard(props: BoardViewProps) {
       if (renderer.domElement.hasPointerCapture(e.pointerId)) {
         renderer.domElement.releasePointerCapture(e.pointerId);
       }
-      if (isMenu) {
-        orbitResumeAt = performance.now() / 1000 + 2.4;
-        renderer.domElement.style.cursor = "grab";
-        return;
-      }
       if (wasDrag) {
+        if (isMenu) {
+          orbitResumeAt = performance.now() / 1000 + 2.4;
+          renderer.domElement.style.cursor = "grab";
+          return;
+        }
         const quarter = Math.round((azimuth - BASE_AZIMUTH) / HALF_PI);
         const angle = ((quarter % 4) + 4) % 4;
         targetAzimuth = BASE_AZIMUTH + quarter * HALF_PI;
         callbacksRef.current.onViewAngleChange(angle);
+        return;
+      }
+      // Poke easter egg: figurines are raycast-clickable in both variants.
+      if (scoreX || scoreO) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNdc, camera);
+        const targets = [scoreX?.group, scoreO?.group].filter((g): g is THREE.Group => Boolean(g));
+        const hits = raycaster.intersectObjects(targets, true);
+        if (hits.length > 0) {
+          let cursor: THREE.Object3D | null = hits[0].object;
+          let poked: ScoreFigurine | null = null;
+          while (cursor) {
+            if (scoreX && cursor === scoreX.group) poked = scoreX;
+            else if (scoreO && cursor === scoreO.group) poked = scoreO;
+            if (poked) break;
+            cursor = cursor.parent;
+          }
+          if (poked) {
+            poked.animator.notify("poke");
+            callbacksRef.current.onFigurinePoke?.(poked.side);
+            burst(new THREE.Vector3(poked.posX, GROUND_Y + 1.35, poked.posZ), 6, PALETTE.yellow, performance.now() / 1000);
+            if (isMenu) orbitResumeAt = performance.now() / 1000 + 2.4;
+            return;
+          }
+        }
+      }
+      if (isMenu) {
+        orbitResumeAt = performance.now() / 1000 + 2.4;
+        renderer.domElement.style.cursor = "grab";
         return;
       }
       const cell = pickCell(e.clientX, e.clientY);
@@ -1225,6 +1299,7 @@ export default function ToyBoard(props: BoardViewProps) {
         const makeScoreFigurine = (
           u: number,
           v: number,
+          side: Player,
           primary: string,
           foot: string,
           belly: string,
@@ -1239,6 +1314,22 @@ export default function ToyBoard(props: BoardViewProps) {
             else if (mat.name === "foot") mat.color.set(foot);
             else if (mat.name === "belly") mat.color.set(belly);
           });
+          // Topper identity: cobalt cross for X, pink leaf bud for O.
+          const topper = group.getObjectByName("topper") ?? null;
+          if (topper) {
+            topper.traverse((obj) => {
+              if (!(obj instanceof THREE.Mesh)) return;
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const mat of mats) {
+                if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+                if (mat.name === "sprout") mat.color.set(side === 1 ? PALETTE.blue : PALETTE.pink);
+                else if (mat.name === "sprout-light")
+                  mat.color.set(side === 1 ? PALETTE.blueGlow : PALETTE.pinkGlow);
+              }
+            });
+          }
+          const findPivot = (name: string): THREE.Group | null =>
+            (group.getObjectByName(name) as THREE.Group | undefined) ?? null;
           group.position.set(x, GROUND_Y, z);
           group.scale.setScalar(1.04);
           worldRoot.add(group);
@@ -1257,14 +1348,29 @@ export default function ToyBoard(props: BoardViewProps) {
             texture,
             shown: 0,
             displayed: 0,
-            bumpAt: -10,
-            turnHopAt: -10,
             phase,
             spriteBaseY,
+            side,
+            posX: x,
+            posZ: z,
+            animator: new FigurineAnimator(side),
+            body: findPivot("body"),
+            leftArm: findPivot("leftArm"),
+            rightArm: findPivot("rightArm"),
+            face: findPivot("faceGroup"),
+            eyeLeft: findPivot("eyeLeft"),
+            eyeRight: findPivot("eyeRight"),
+            topper: topper as THREE.Group | null,
+            sibling: null,
+            wasThreatened: false,
+            wasSelected: false,
+            wasRematchHover: false,
           };
         };
-        scoreX = makeScoreFigurine(-3.05, 3.05, PALETTE.blue, "#1D58C4", "#FAF8F3", PALETTE.blue, 0);
-        scoreO = makeScoreFigurine(3.05, -3.05, PALETTE.pink, "#D63D6C", "#FFF6F2", PALETTE.pink, 1.7);
+        scoreX = makeScoreFigurine(-3.05, 3.05, 1, PALETTE.blue, "#1D58C4", "#FAF8F3", PALETTE.blue, 0);
+        scoreO = makeScoreFigurine(3.05, -3.05, 2, PALETTE.pink, "#D63D6C", "#FFF6F2", PALETTE.pink, 1.7);
+        scoreX.sibling = scoreO;
+        scoreO.sibling = scoreX;
 
         // Garden props: static kinds batch into one InstancedMesh per model
         // part (one draw call per part, not per prop). Fairy strings stay
@@ -1507,14 +1613,45 @@ export default function ToyBoard(props: BoardViewProps) {
       const p = propsRef.current;
       syncMarks(p.board, now, p.lastMove);
 
-      // Turn change: the active scorekeeper does a little hop.
+      // Turn change: the active scorekeeper does an eager anticipation hop.
       if (p.turn !== lastTurn) {
         if (!p.winner && !p.draw) {
           const figurine = p.turn === 1 ? scoreX : scoreO;
-          if (figurine) figurine.turnHopAt = now;
+          figurine?.animator.notify("turnStart");
         }
         lastTurn = p.turn;
       }
+
+      // Move landed: mover celebrates, opponent pays attention. Also stamps
+      // the clock used for thinking/impatient reactions.
+      if (p.moveCount !== lastSeenMoveCount) {
+        lastSeenMoveCount = p.moveCount;
+        lastMoveAt = now;
+        const mover = p.lastMovePlayer === 1 ? scoreX : p.lastMovePlayer === 2 ? scoreO : null;
+        const watcher = mover === scoreX ? scoreO : scoreX;
+        mover?.animator.notify("ownMove");
+        watcher?.animator.notify("opponentMove");
+        if (mover) {
+          burst(
+            new THREE.Vector3(mover.posX, GROUND_Y + 1.5, mover.posZ),
+            5,
+            mover.side === 1 ? PALETTE.blue : PALETTE.pink,
+            now
+          );
+        }
+      }
+
+      // Round outcome transitions drive victory/defeat/reset reactions.
+      if (p.winner && p.winner !== prevWinner) {
+        const champ = p.winner === 1 ? scoreX : scoreO;
+        const runnerUp = p.winner === 1 ? scoreO : scoreX;
+        champ?.animator.notify("victory");
+        runnerUp?.animator.notify("defeat");
+      } else if (!p.winner && prevWinner) {
+        scoreX?.animator.notify("reset");
+        scoreO?.animator.notify("reset");
+      }
+      prevWinner = p.winner;
 
       // Signals: invalid shake, restart ripple, win, draw
       if (p.invalidSignal !== lastInvalidSignal) {
@@ -1883,16 +2020,16 @@ export default function ToyBoard(props: BoardViewProps) {
           (rippleElapsed < 0.6 ? Math.sin(rippleElapsed * 10) * Math.exp(-rippleElapsed * 4) * 0.025 : 0)
       );
 
-      // Scorekeeper mascots: count up, hop on turn change, idle bob, face the camera
-      const updateScore = (
-        entry: ScoreFigurine | null,
-        target: number,
-        accent: string,
-        phaseOffset: number,
-        celebrate: boolean
-      ) => {
+      // Scorekeeper mascots: count up, then pose from the figurine animator
+      // (idle breathing/blink, lookAt tracking, turn/threat/win reactions).
+      const updateScore = (entry: ScoreFigurine | null, target: number, accent: string) => {
         if (!entry) return;
-        if (target > entry.shown) entry.bumpAt = now;
+        const anim = entry.animator;
+        const inp = anim.input;
+        if (target > entry.shown) {
+          anim.notify("score");
+          burst(new THREE.Vector3(entry.posX, GROUND_Y + 1.5, entry.posZ), 7, accent, now);
+        }
         entry.shown = target;
         entry.displayed += (target - entry.displayed) * Math.min(1, dt * 6);
         const displayedInt = Math.round(entry.displayed);
@@ -1904,32 +2041,103 @@ export default function ToyBoard(props: BoardViewProps) {
           entry.texture.dispose();
           entry.texture = nextTexture;
         }
-        const lastHop = Math.max(entry.bumpAt, entry.turnHopAt);
-        const hopElapsed = now - lastHop;
-        const progress = reducedMotion ? 1 : Math.min(1, hopElapsed / 0.62);
-        const jump = progress < 1 ? Math.sin(progress * Math.PI) * 0.62 : 0;
-        const squash = progress < 1 ? Math.sin(progress * Math.PI * 2) * 0.08 : 0;
-        const idleBob = reducedMotion ? 0 : Math.sin(now * 2.0 + phaseOffset) * 0.038;
-        const idleSway = reducedMotion ? 0 : Math.sin(now * 1.4 + phaseOffset) * 0.025;
-        // Victory: the winning scorekeeper keeps celebrating in a jump loop.
-        const victoryJump =
-          celebrate && !reducedMotion ? Math.abs(Math.sin(now * 5.2 + phaseOffset * 2)) * 0.5 : 0;
-        entry.group.position.y = GROUND_Y + jump + idleBob + victoryJump;
-        entry.group.scale.set(
-          1.04 * (1 - squash),
-          1.04 * (1 + squash + idleBob * 0.35),
-          1.04 * (1 - squash)
-        );
-        entry.group.rotation.y =
-          azimuth +
-          (progress < 1 ? Math.sin(progress * Math.PI) * 0.75 : 0) +
-          (celebrate && !reducedMotion ? Math.sin(now * 5.2 + phaseOffset * 2) * 0.3 : 0);
-        entry.group.rotation.z = idleSway;
-        entry.sprite.position.y = entry.spriteBaseY + jump + idleBob * 1.5;
-        entry.sprite.scale.setScalar(0.68 + (progress < 1 ? Math.sin(progress * Math.PI) * 0.08 : 0));
+
+        // Continuous context for the reaction state machine.
+        const opponent: Player = entry.side === 1 ? 2 : 1;
+        const gameOver = Boolean(p.winner || p.draw);
+        inp.reducedMotion = reducedMotion;
+        inp.myTurn = !isMenu && !gameOver && p.turn === entry.side;
+        inp.selectedByMe = inp.myTurn && p.phase === "target" && p.selected !== null;
+        inp.selectedByOpponent =
+          !isMenu && !gameOver && !inp.selectedByMe && p.phase === "target" && p.selected !== null;
+        const sinceMove = now - lastMoveAt;
+        inp.thinking = !gameOver && inp.myTurn ? (sinceMove > 8 ? 1 : sinceMove > 2.5 ? 0.55 : 0) : 0;
+        if (inp.selectedByMe && !entry.wasSelected) anim.notify("pieceSelected");
+        entry.wasSelected = inp.selectedByMe;
+
+        // Threat detection: can the opponent win next turn / am I threatening?
+        const threatenedNow = !gameOver && findThreatCell(p.board, opponent, threatProbe);
+        const threatCell = threatProbe.cell;
+        const threateningNow = !gameOver && findThreatCell(p.board, entry.side, threatProbe);
+        inp.threatened = threatenedNow;
+        inp.threatening = threateningNow;
+        if (threatenedNow && !entry.wasThreatened) {
+          // Micro sparkle pop on threat detection (pooled particles).
+          burst(new THREE.Vector3(entry.posX, GROUND_Y + 1.6, entry.posZ), 6, PALETTE.yellow, now);
+        }
+        if (!threatenedNow && entry.wasThreatened && !gameOver && p.lastMovePlayer === entry.side) {
+          anim.notify("threatBlocked");
+          entry.sibling?.animator.notify("opponentBlocked");
+          burst(new THREE.Vector3(entry.posX, GROUND_Y + 1.5, entry.posZ), 8, accent, now);
+        }
+        entry.wasThreatened = threatenedNow;
+
+        // Rematch hover springs the defeated figurine back up eagerly.
+        const rematchHoverNow = Boolean(propsRef.current.rematchHover);
+        if (rematchHoverNow && !entry.wasRematchHover) anim.notify("rematchHoverStart");
+        else if (!rematchHoverNow && entry.wasRematchHover) anim.notify("rematchHoverEnd");
+        entry.wasRematchHover = rematchHoverNow;
+
+        // LookAt: danger square beats hovered cell beats the moving piece.
+        let lookTx = 0;
+        let lookTz = 0;
+        let lookTy = 0.45;
+        let hasLook = false;
+        if (threatenedNow && threatCell >= 0) {
+          const [cx, , cz] = cellWorldPosition(threatCell as Cell);
+          lookTx = cx;
+          lookTz = cz;
+          hasLook = true;
+        } else if (!isMenu && hoveredCell !== null) {
+          const [cx, , cz] = cellWorldPosition(hoveredCell);
+          lookTx = cx;
+          lookTz = cz;
+          hasLook = true;
+        } else if (!isMenu && p.lastMove && now - lastMoveAt < 1.4) {
+          const [cx, , cz] = cellWorldPosition(p.lastMove.to);
+          lookTx = cx;
+          lookTz = cz;
+          lookTy = 0.9;
+          hasLook = true;
+        }
+        inp.lookActive = hasLook;
+        if (hasLook) {
+          const dx = lookTx - entry.posX;
+          const dz = lookTz - entry.posZ;
+          const worldYaw = Math.atan2(dx, dz);
+          let relYaw = worldYaw - azimuth;
+          while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+          while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+          inp.lookYawTarget = THREE.MathUtils.clamp(relYaw, -0.65, 0.65);
+          const dist = Math.max(0.001, Math.hypot(dx, dz));
+          inp.lookPitchTarget = THREE.MathUtils.clamp(Math.atan2(GROUND_Y + 1.5 - lookTy, dist), -0.1, 0.45);
+        }
+
+        const pose = anim.update(dt);
+        const base = 1.04;
+        entry.group.position.set(entry.posX, GROUND_Y + pose.hopY, entry.posZ);
+        entry.group.scale.set(base * pose.rootScaleXZ, base * pose.rootScaleY, base * pose.rootScaleXZ);
+        entry.group.rotation.set(0, azimuth + pose.spin, 0);
+        if (entry.body) {
+          entry.body.rotation.set(pose.bodyPitch, pose.bodyYaw, pose.bodyRoll);
+          entry.body.scale.set(pose.bodyScaleXZ, pose.bodyScaleY, pose.bodyScaleXZ);
+        }
+        if (entry.leftArm) entry.leftArm.rotation.z = pose.armLeftZ;
+        if (entry.rightArm) entry.rightArm.rotation.z = pose.armRightZ;
+        if (entry.leftArm && entry.rightArm) {
+          entry.leftArm.rotation.x = pose.armPitch;
+          entry.rightArm.rotation.x = pose.armPitch;
+        }
+        if (entry.face) entry.face.rotation.set(pose.facePitch, pose.faceYaw, 0);
+        if (entry.eyeLeft) entry.eyeLeft.scale.set(pose.eyeScaleX, pose.eyeScaleY, 1);
+        if (entry.eyeRight) entry.eyeRight.scale.set(pose.eyeScaleX, pose.eyeScaleY, 1);
+        if (entry.topper) entry.topper.rotation.set(pose.topperPitch, 0, pose.topperRoll);
+
+        entry.sprite.position.y = entry.spriteBaseY + pose.hopY * 1.15;
+        entry.sprite.scale.setScalar(0.68);
       };
-      updateScore(scoreX, p.score.x, PALETTE.blue, 0.2, p.winner === 1);
-      updateScore(scoreO, p.score.o, PALETTE.pink, 1.7, p.winner === 2);
+      updateScore(scoreX, p.score.x, PALETTE.blue);
+      updateScore(scoreO, p.score.o, PALETTE.pink);
 
       renderer.render(scene, camera);
     };

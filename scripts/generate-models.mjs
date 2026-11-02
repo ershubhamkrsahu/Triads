@@ -220,45 +220,73 @@ function makeMarkO() {
   return g;
 }
 
-/** 5. Cute garden mascot figurine holding the player's score badge. */
+/**
+ * 5. Cute garden mascot figurine with an articulated pivot rig:
+ * root "Figurine" → "body" (lean/breath) → "leftArm"/"rightArm" (shoulder
+ * pivots), "faceGroup" → "eyeLeft"/"eyeRight" (blink pivots), "topper"
+ * (secondary-motion sprout). Feet stay on the root so the body can lean
+ * without sliding. Positions below are relative to each pivot.
+ */
+function pivot(name, x, y, z) {
+  const p = new THREE.Group();
+  p.name = name;
+  p.position.set(x, y, z);
+  return p;
+}
+
 function makeFigurine() {
   const g = group();
   g.name = "Figurine";
 
-  // Feet
+  // Feet stay planted on the root.
   add(g, new THREE.SphereGeometry(0.17, 16, 12), FIG_FOOT, [-0.21, 0.095, 0.1], [0, 0.2, 0], [1.1, 0.62, 1.25]);
   add(g, new THREE.SphereGeometry(0.17, 16, 12), FIG_FOOT, [0.21, 0.095, 0.1], [0, -0.2, 0], [1.1, 0.62, 1.25]);
 
-  // Round body
-  add(g, new THREE.SphereGeometry(0.5, 28, 22), FIG_BODY, [0, 0.62, 0], [0, 0, 0], [1, 1.08, 0.86]);
-  // Belly patch
-  add(g, new THREE.SphereGeometry(0.31, 22, 16), FIG_BELLY, [0, 0.52, 0.25], [0, 0, 0], [1, 1.02, 0.55]);
-  // Arms
-  add(g, new THREE.SphereGeometry(0.15, 16, 12), FIG_BODY, [-0.49, 0.58, 0.02], [0, 0, -0.5], [0.72, 1.15, 0.8]);
-  add(g, new THREE.SphereGeometry(0.15, 16, 12), FIG_BODY, [0.49, 0.58, 0.02], [0, 0, 0.5], [0.72, 1.15, 0.8]);
+  // Body pivot near the hips (abs y 0.18); children are offset from it.
+  const body = pivot("body", 0, 0.18, 0);
+  g.add(body);
 
-  // Face
+  // Round body + belly
+  add(body, new THREE.SphereGeometry(0.5, 28, 22), FIG_BODY, [0, 0.44, 0], [0, 0, 0], [1, 1.08, 0.86]);
+  add(body, new THREE.SphereGeometry(0.31, 22, 16), FIG_BELLY, [0, 0.34, 0.25], [0, 0, 0], [1, 1.02, 0.55]);
+
+  // Arms on shoulder pivots (abs ±0.47, 0.58, 0.02 → rel body ±0.47, 0.40, 0.02).
+  const leftArm = pivot("leftArm", -0.47, 0.4, 0.02);
+  add(leftArm, new THREE.SphereGeometry(0.15, 16, 12), FIG_BODY, [-0.02, 0.18, 0], [0, 0, -0.5], [0.72, 1.15, 0.8]);
+  body.add(leftArm);
+  const rightArm = pivot("rightArm", 0.47, 0.4, 0.02);
+  add(rightArm, new THREE.SphereGeometry(0.15, 16, 12), FIG_BODY, [0.02, 0.18, 0], [0, 0, 0.5], [0.72, 1.15, 0.8]);
+  body.add(rightArm);
+
+  // Face pivot (abs y 0.78, z 0.20 → rel body 0, 0.60, 0.20).
+  const face = pivot("faceGroup", 0, 0.6, 0.2);
+  body.add(face);
   for (const side of [-1, 1]) {
-    add(g, new THREE.SphereGeometry(0.115, 18, 14), FIG_EYE_WHITE, [side * 0.17, 0.82, 0.385], [0, 0, 0], [0.9, 1.05, 0.55]);
-    add(g, new THREE.SphereGeometry(0.062, 14, 12), FIG_EYE, [side * 0.16, 0.825, 0.455], [0, 0, 0], [1, 1.05, 0.55]);
-    add(g, new THREE.SphereGeometry(0.025, 10, 8), FIG_EYE_WHITE, [side * 0.145, 0.86, 0.485], [0, 0, 0], [1, 1, 0.6]);
-    add(g, new THREE.SphereGeometry(0.07, 12, 10), FIG_CHEEK, [side * 0.32, 0.69, 0.3], [0, 0, 0], [1.25, 0.72, 0.42]);
+    const eye = pivot(side < 0 ? "eyeLeft" : "eyeRight", side * 0.17, 0.04, 0.185);
+    add(eye, new THREE.SphereGeometry(0.115, 18, 14), FIG_EYE_WHITE, [0, 0, 0], [0, 0, 0], [0.9, 1.05, 0.55]);
+    add(eye, new THREE.SphereGeometry(0.062, 14, 12), FIG_EYE, [-side * 0.01, 0.005, 0.07], [0, 0, 0], [1, 1.05, 0.55]);
+    add(eye, new THREE.SphereGeometry(0.025, 10, 8), FIG_EYE_WHITE, [-side * 0.025, 0.04, 0.1], [0, 0, 0], [1, 1, 0.6]);
+    face.add(eye);
+    // Cheek blush rides the face group but not the blink scale.
+    add(face, new THREE.SphereGeometry(0.07, 12, 10), FIG_CHEEK, [side * 0.32, -0.09, 0.1], [0, 0, 0], [1.25, 0.72, 0.42]);
   }
   // Smile
   add(
-    g,
+    face,
     new THREE.TorusGeometry(0.095, 0.022, 8, 18, Math.PI),
     FIG_EYE,
-    [0, 0.77, 0.43],
+    [0, -0.01, 0.23],
     [0, 0, Math.PI],
     [1, 0.8, 1]
   );
 
-  // Head sprout
-  add(g, new THREE.CylinderGeometry(0.032, 0.042, 0.16, 10), FIG_SPROUT, [0, 1.19, 0]);
-  add(g, new THREE.SphereGeometry(0.14, 14, 10), FIG_SPROUT, [-0.13, 1.3, 0], [0, 0, 0.6], [1.35, 0.55, 0.8]);
-  add(g, new THREE.SphereGeometry(0.13, 14, 10), FIG_SPROUT_LIGHT, [0.13, 1.31, 0], [0, 0, -0.6], [1.35, 0.55, 0.8]);
-  add(g, new THREE.SphereGeometry(0.095, 12, 10), FIG_SPROUT_LIGHT, [0, 1.29, 0.02], [0, 0, 0], [1, 1, 0.9]);
+  // Topper (sprout) on its own spring pivot (abs y 1.19 → rel body 1.01).
+  const topper = pivot("topper", 0, 1.01, 0);
+  add(topper, new THREE.CylinderGeometry(0.032, 0.042, 0.16, 10), FIG_SPROUT, [0, 0.18, 0]);
+  add(topper, new THREE.SphereGeometry(0.14, 14, 10), FIG_SPROUT, [-0.13, 0.12, 0], [0, 0, 0.6], [1.35, 0.55, 0.8]);
+  add(topper, new THREE.SphereGeometry(0.13, 14, 10), FIG_SPROUT_LIGHT, [0.13, 0.13, 0], [0, 0, -0.6], [1.35, 0.55, 0.8]);
+  add(topper, new THREE.SphereGeometry(0.095, 12, 10), FIG_SPROUT_LIGHT, [0, 0.11, 0.02], [0, 0, 0], [1, 1, 0.9]);
+  body.add(topper);
   return g;
 }
 
