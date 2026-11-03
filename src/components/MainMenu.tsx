@@ -267,7 +267,7 @@ export default function MainMenu() {
         animate={{ opacity: 1 }}
         transition={reduced ? OPACITY_FADE : { duration: 0.55, ease: "easeOut" }}
       >
-        <MenuGarden />
+        <MenuGarden onFigurinePoke={() => playChime("poke")} />
       </motion.div>
 
       <SiteHeader entranceDelay={ENTRANCE.header} />

@@ -13,7 +13,7 @@ const EMPTY_BOARD: Board = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 const NOOP = () => undefined;
 const ZERO_SCORE = { x: 0, o: 0 };
 
-function MenuGarden() {
+function MenuGarden({ onFigurinePoke }: { onFigurinePoke?: (player: 1 | 2) => void } = {}) {
   return (
     <div className="menu-garden">
       <ToyBoard
@@ -38,6 +38,7 @@ function MenuGarden() {
         onCellClick={NOOP}
         onHoverCell={NOOP}
         onViewAngleChange={NOOP}
+        onFigurinePoke={onFigurinePoke}
       />
     </div>
   );

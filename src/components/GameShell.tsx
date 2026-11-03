@@ -145,6 +145,7 @@ export default function GameShell({
   const [lastReward, setLastReward] = useState<MatchRewardSummary | null>(null);
   const [showTutorial, setShowTutorial] = useState(tutorial);
   const [guestPromptDue, setGuestPromptDue] = useState(false);
+  const [rematchHover, setRematchHover] = useState(false);
   const roundStartRef = useRef(0);
   const submittedRef = useRef<Set<string>>(new Set());
   const guestPromptedRef = useRef(false);
@@ -680,6 +681,8 @@ export default function GameShell({
             onCellClick={handleCellClick}
             onHoverCell={setHoveredCell}
             onViewAngleChange={setViewAngle}
+            rematchHover={rematchHover}
+            onFigurinePoke={(player) => playChime(displayState.winner === player ? "cheer" : "poke")}
           />
 
           <div className="stage-shortcuts" role="group" aria-label="Undo and redo shortcuts">
@@ -743,13 +746,27 @@ export default function GameShell({
                 )}
               </span>
               {mode === "online" ? (
-                <button type="button" onClick={() => void online.voteRematch()}>
+                <button
+                  type="button"
+                  onClick={() => void online.voteRematch()}
+                  onMouseEnter={() => setRematchHover(true)}
+                  onMouseLeave={() => setRematchHover(false)}
+                  onFocus={() => setRematchHover(true)}
+                  onBlur={() => setRematchHover(false)}
+                >
                   {online.seat !== null && online.snapshot?.rematchVotes.includes(online.seat)
                     ? "Rematch voted"
                     : "Rematch"}
                 </button>
               ) : (
-                <button type="button" onClick={handleReset}>
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  onMouseEnter={() => setRematchHover(true)}
+                  onMouseLeave={() => setRematchHover(false)}
+                  onFocus={() => setRematchHover(true)}
+                  onBlur={() => setRematchHover(false)}
+                >
                   Play again
                 </button>
               )}
@@ -759,13 +776,27 @@ export default function GameShell({
             <div className="win-banner win-banner--draw" role="status">
               <span>It&apos;s a draw!</span>
               {mode === "online" ? (
-                <button type="button" onClick={() => void online.voteRematch()}>
+                <button
+                  type="button"
+                  onClick={() => void online.voteRematch()}
+                  onMouseEnter={() => setRematchHover(true)}
+                  onMouseLeave={() => setRematchHover(false)}
+                  onFocus={() => setRematchHover(true)}
+                  onBlur={() => setRematchHover(false)}
+                >
                   {online.seat !== null && online.snapshot?.rematchVotes.includes(online.seat)
                     ? "Rematch voted"
                     : "Rematch"}
                 </button>
               ) : (
-                <button type="button" onClick={handleReset}>
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  onMouseEnter={() => setRematchHover(true)}
+                  onMouseLeave={() => setRematchHover(false)}
+                  onFocus={() => setRematchHover(true)}
+                  onBlur={() => setRematchHover(false)}
+                >
                   Play again
                 </button>
               )}
