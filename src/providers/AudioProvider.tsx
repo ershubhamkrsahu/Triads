@@ -21,7 +21,7 @@ import {
 } from "@/lib/music";
 import { usePlayer } from "@/providers/PlayerProvider";
 
-export type Chime = "place" | "invalid" | "win" | "restart" | "click";
+export type Chime = "place" | "invalid" | "win" | "restart" | "click" | "poke" | "cheer";
 
 interface AudioUi {
   currentId: string;
@@ -581,6 +581,18 @@ export function AudioProvider({ children }: { children: ReactNode }) {
                     [740, 0, 0.045, "sine", 0.022],
                     [1180, 0.012, 0.05, "triangle", 0.012],
                   ]
+                : kind === "poke"
+                  ? [
+                      // Gentle toy squeak: two quick soft notes.
+                      [880, 0, 0.07, "triangle", 0.05],
+                      [1244.5, 0.05, 0.1, "sine", 0.038],
+                    ]
+                  : kind === "cheer"
+                    ? [
+                        [659.25, 0, 0.12, "sine", 0.04],
+                        [880, 0.07, 0.12, "sine", 0.04],
+                        [1046.5, 0.14, 0.2, "sine", 0.042],
+                      ]
                 : [
                     // Ceramic tap on landing, then the soft placement pop.
                     [2093, 0, 0.045, "sine", 0.02],
