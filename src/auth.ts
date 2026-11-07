@@ -5,6 +5,9 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import type { Adapter, AdapterUser } from "next-auth/adapters";
 import { prisma } from "@/lib/prisma";
 import { isMockAuthEnabled, MOCK_USERS } from "@/lib/server/auth-flags";
+import { assertServerEnv } from "@/lib/server/env";
+
+assertServerEnv();
 
 async function uniqueUsername(raw: string): Promise<string> {
   const clean = raw
