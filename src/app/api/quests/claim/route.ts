@@ -3,8 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { getOrCreatePlayer, toPlayerProfile } from "@/lib/server/player";
 import { ensureDailyQuests, toQuestView, utcDateKey } from "@/lib/server/quests";
 import { levelFromXp } from "@/lib/quests";
+import { tooManyRequests } from "@/lib/server/rate-limit";
 
 export async function POST(request: Request) {
+  const limited = tooManyRequests(request, "quests-claim", 20);
+  if (limited) return limited;
   const body = await request.json().catch(() => ({}));
   const { user } = await getOrCreatePlayer();
   await ensureDailyQuests(user.id);

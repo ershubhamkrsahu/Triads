@@ -4,8 +4,11 @@ import { getOrCreatePlayer, toPlayerProfile } from "@/lib/server/player";
 import { getQuestViews } from "@/lib/server/quests";
 import { recordSoloMatch, type WinnerSide } from "@/lib/server/matches";
 import { completeRoomForPlayer, sanitizeId } from "@/lib/server/rooms";
+import { tooManyRequests } from "@/lib/server/rate-limit";
 
 export async function POST(request: Request) {
+  const limited = tooManyRequests(request, "matches-complete", 30);
+  if (limited) return limited;
   const body = await request.json().catch(() => ({}));
   const mode = body.mode;
   const { user } = await getOrCreatePlayer();
