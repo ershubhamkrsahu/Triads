@@ -35,3 +35,27 @@ npm run dev
 ## Animation & models
 
 `public/models/` ships real GLB assets: the cream raised board frame with nine recessed wells, the lift-able cell pads, the glossy blue X, the inflated pink O, floating score capsules, miniature plants, stones, flowers, and sparkles. Hover lifts cells, drops squash and bounce, invalid moves shake, winning pieces glow and bounce while losing pieces deflate, draws wobble the board, restarts send a ripple across the tiles, and score capsule numbers count up.
+
+## Production
+
+Triad runs as a single persistent Node process (online rooms are in-memory),
+so deploy it on one long-lived host — not serverless/lambda:
+
+```bash
+npm ci --omit=dev
+npx prisma migrate deploy   # applies prisma/migrations/ to DATABASE_URL
+npm run build
+npm start                   # serves on $PORT (default 3000)
+```
+
+Required environment (see `.env.example`): `DATABASE_URL`, `AUTH_SECRET`
+(minimum 32 random characters — the server refuses to boot in production
+without it), `AUTH_URL`, and optionally `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`.
+Never set `AUTH_DEV_BYPASS=1` in production.
+
+- Health probe: `GET /api/health` returns `{ status, db }` (200/503).
+- SQLite (`file:./dev.db`) suits a single-node deploy. For a managed
+  Postgres, switch the datasource provider in `prisma/schema.prisma`,
+  generate a fresh migration, and point `DATABASE_URL` at it.
+- Rollback: redeploy the previous build (`git revert` + rebuild). Migrations
+  shipped so far are additive; back up the database file before deploying.
