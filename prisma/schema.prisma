@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -172,4 +172,26 @@ model Friendship {
 
   @@unique([requesterId, addresseeId])
   @@index([addresseeId])
+}
+
+model OnlineRoom {
+  code             String   @id
+  seat1Id          String?
+  seat2Id          String?
+  seat1Json        String?
+  seat2Json        String?
+  stateJson        String
+  rematchVotesJson String   @default("[]")
+  round            Int      @default(1)
+  ranked           Boolean  @default(false)
+  inQueue          Boolean  @default(false)
+  recordedResult   Boolean  @default(false)
+  lastResultJson   String?
+  version          Int      @default(0)
+  startedAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  lastActivity     DateTime @default(now())
+
+  @@index([inQueue, seat2Id, lastActivity])
+  @@index([lastActivity])
 }
