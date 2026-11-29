@@ -9,6 +9,6 @@ export async function POST(request: Request, { params }: Context) {
   const body = await request.json().catch(() => ({}));
   const id = sanitizeId(body.playerId);
   if (!id) return NextResponse.json({ error: "Invalid player id" }, { status: 400 });
-  leaveRoom(code, id);
+  await leaveRoom(code, id);
   return NextResponse.json({ ok: true });
 }

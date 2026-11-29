@@ -10,6 +10,6 @@ export async function POST(request: Request) {
   const id = sanitizeId(body.playerId);
   if (!id) return NextResponse.json({ error: "Invalid player id" }, { status: 400 });
   const profile = await resolveSeatProfile();
-  const snapshot = matchmake(id, profile.username, profile);
+  const snapshot = await matchmake(id, profile.username, profile);
   return NextResponse.json(snapshot);
 }

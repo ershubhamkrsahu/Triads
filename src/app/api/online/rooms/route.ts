@@ -10,6 +10,6 @@ export async function POST(request: Request) {
   const id = sanitizeId(body.playerId);
   if (!id) return NextResponse.json({ error: "Invalid player id" }, { status: 400 });
   const profile = await resolveSeatProfile();
-  const snapshot = createRoom(id, profile.username, false, profile);
+  const snapshot = await createRoom(id, profile.username, false, profile);
   return NextResponse.json(snapshot, { status: 201 });
 }

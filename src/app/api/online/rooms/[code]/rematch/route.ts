@@ -9,7 +9,7 @@ export async function POST(request: Request, { params }: Context) {
   const body = await request.json().catch(() => ({}));
   const id = sanitizeId(body.playerId);
   if (!id) return NextResponse.json({ error: "Invalid player id" }, { status: 400 });
-  const snapshot = voteRematch(code, id);
+  const snapshot = await voteRematch(code, id);
   if (!snapshot) return NextResponse.json({ error: "Room not found" }, { status: 404 });
   return NextResponse.json(snapshot);
 }
