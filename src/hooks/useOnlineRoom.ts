@@ -50,19 +50,27 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
   const [connection, setConnection] = useState<ConnectionState>("idle");
   const [copied, setCopied] = useState(false);
   const autoJoinedRef = useRef(false);
+  const snapshotRef = useRef<RoomSnapshot | null>(null);
+  const lastEventAtRef = useRef(0);
+
+  useEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
 
   const seat: Player | null = seatOf(snapshot, identity.id);
   const code = snapshot?.code ?? null;
 
-  // Real-time room updates over Server-Sent Events
+  // Real-time room updates over Server-Sent Events with serverless polling fallback
   useEffect(() => {
     if (!code || seat === null || !identity.id) return;
+    lastEventAtRef.current = Date.now();
     const source = new EventSource(
       `/api/online/rooms/${encodeURIComponent(code)}/stream?playerId=${encodeURIComponent(identity.id)}`
     );
     source.addEventListener("room", (event) => {
       try {
         const next = JSON.parse((event as MessageEvent).data) as RoomSnapshot;
+        lastEventAtRef.current = Date.now();
         setSnapshot(next);
         setConnection(next.matched ? "live" : "connecting");
       } catch {
@@ -82,9 +90,36 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
         setConnection("reconnecting");
       }
     });
-    source.onopen = () => setConnection(snapshot?.matched ? "live" : "connecting");
-    return () => source.close();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    source.onopen = () => {
+      lastEventAtRef.current = Date.now();
+      setConnection((prev) =>
+        prev === "live" || snapshotRef.current?.matched ? "live" : "connecting"
+      );
+    };
+
+    const fallbackPoll = window.setInterval(() => {
+      if (document.hidden) return;
+      if (source.readyState === EventSource.OPEN && Date.now() - lastEventAtRef.current < 22_000) {
+        return;
+      }
+      void fetch(
+        `/api/online/rooms/${encodeURIComponent(code)}?playerId=${encodeURIComponent(identity.id)}`,
+        { cache: "no-store" }
+      )
+        .then((res) => (res.ok ? (res.json() as Promise<RoomSnapshot>) : null))
+        .then((next) => {
+          if (!next) return;
+          lastEventAtRef.current = Date.now();
+          setSnapshot(next);
+          setConnection(next.matched ? "live" : "connecting");
+        })
+        .catch(() => undefined);
+    }, 2500);
+
+    return () => {
+      source.close();
+      window.clearInterval(fallbackPoll);
+    };
   }, [code, seat, identity.id]);
 
   const run = useCallback(async (action: () => Promise<RoomSnapshot>) => {
