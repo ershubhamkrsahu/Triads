@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import {
   GUEST_COOKIE,
   GUEST_COOKIE_MAX_AGE,
+  shouldUseSecureCookies,
 } from "@/lib/server/auth-flags";
 import { levelFromXp } from "@/lib/quests";
 import {
@@ -79,13 +80,15 @@ async function makeGuestUsername(token: string): Promise<string> {
   return `Guest_${Date.now().toString(36).slice(-6)}`;
 }
 
-const cookieOptions = {
-  httpOnly: true,
-  sameSite: "lax" as const,
-  secure: (process.env.AUTH_URL ?? "").startsWith("https://"),
-  path: "/",
-  maxAge: GUEST_COOKIE_MAX_AGE,
-};
+function getCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: shouldUseSecureCookies(),
+    path: "/",
+    maxAge: GUEST_COOKIE_MAX_AGE,
+  };
+}
 
 /**
  * Read-only helper for Server Components. Returns the signed-in Google user
@@ -123,7 +126,7 @@ export async function getOrCreatePlayer(): Promise<ResolvedPlayer> {
   if (!token) {
     token = makeGuestToken();
     try {
-      store.set({ name: GUEST_COOKIE, value: token, ...cookieOptions });
+      store.set({ name: GUEST_COOKIE, value: token, ...getCookieOptions() });
     } catch {
       // Server components cannot set cookies; API routes can.
     }
@@ -132,11 +135,14 @@ export async function getOrCreatePlayer(): Promise<ResolvedPlayer> {
   let guest = await prisma.user.findUnique({ where: { guestKey: token } });
   if (!guest) {
     try {
-      guest = await prisma.user.create({
-        data: {
+      const username = await makeGuestUsername(token);
+      guest = await prisma.user.upsert({
+        where: { guestKey: token },
+        update: {},
+        create: {
           isGuest: true,
           guestKey: token,
-          username: await makeGuestUsername(token),
+          username,
           name: "Guest",
           email: null,
         },

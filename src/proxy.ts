@@ -1,5 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { GUEST_COOKIE, GUEST_COOKIE_MAX_AGE } from "@/lib/server/auth-flags";
+import {
+  GUEST_COOKIE,
+  GUEST_COOKIE_MAX_AGE,
+  shouldUseSecureCookies,
+} from "@/lib/server/auth-flags";
 
 function makeGuestToken() {
   return `g_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -28,7 +32,7 @@ export function proxy(request: NextRequest) {
       value: makeGuestToken(),
       httpOnly: true,
       sameSite: "lax",
-      secure: (process.env.AUTH_URL ?? "").startsWith("https://"),
+      secure: shouldUseSecureCookies(request),
       path: "/",
       maxAge: GUEST_COOKIE_MAX_AGE,
     });
@@ -38,6 +42,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api/auth|_next/static|_next/image|favicon.ico|models/|audio/|.*\\.(?:png|jpg|jpeg|svg|webp|ico|glb|mp3|ogg)$).*)",
+    "/((?!api/auth|api/health|_next/static|_next/image|favicon.ico|robots\\.txt|sitemap\\.xml|models/|audio/|.*\\.(?:png|jpg|jpeg|svg|webp|ico|glb|mp3|ogg)$).*)",
   ],
 };

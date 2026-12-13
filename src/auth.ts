@@ -86,7 +86,10 @@ if (isMockAuthEnabled()) {
 
 export const authConfig: NextAuthConfig = {
   adapter,
-  secret: process.env.AUTH_SECRET || "triad-development-secret-change-me-in-production",
+  secret:
+    process.env.AUTH_SECRET ||
+    process.env.NEXTAUTH_SECRET ||
+    "triad-development-secret-change-me-in-production",
   trustHost: true,
   session: { strategy: "jwt", maxAge: 60 * 60 * 24 * 30 },
   providers,
