@@ -1,15 +1,20 @@
 import { NextResponse } from "next/server";
 
 /**
- * Minimal in-memory fixed-window rate limiter for mutation endpoints.
- * Triad runs on a single persistent Node host (online rooms are in-process),
- * so per-process windows are sufficient; behind a load balancer this should
- * move to a shared store.
+ * Per-instance fixed-window rate limiter for mutation endpoints.
+ * Bounds bucket growth automatically for long-running containers and hot
+ * Vercel Fluid Compute instances; swap for Redis/KV if strict global limits
+ * across all regions are needed.
  */
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
 export function rateLimit(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
+  if (buckets.size > 1000) {
+    for (const [k, entry] of buckets) {
+      if (entry.resetAt <= now) buckets.delete(k);
+    }
+  }
   const bucket = buckets.get(key);
   if (!bucket || bucket.resetAt <= now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });
