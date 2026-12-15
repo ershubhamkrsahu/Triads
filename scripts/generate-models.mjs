@@ -1,6 +1,6 @@
 /**
- * Generates the modern miniature-garden GLB model library for Triad.
- * Run: node scripts/generate-models.mjs
+ * Generates the handcrafted miniature-garden GLB model library for Triad.
+ * Run: npm run models
  */
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
@@ -29,54 +29,80 @@ const OUT = resolve(dirname(fileURLToPath(import.meta.url)), "../public/models")
 const mat = (name, color, roughness = 0.5, metalness = 0) =>
   new THREE.MeshStandardMaterial({ name, color, roughness, metalness });
 
-// Ceramic board + wood + brass (warm satin stoneware, walnut, brushed brass)
-const IVORY = mat("ivory", 0xf6f1e7, 0.38);
-const IVORY_SHADE = mat("ivory-shade", 0xe7dbc4, 0.5);
-const PAD = mat("pad", 0xfbf5e8, 0.38);
-const WOOD = mat("wood", 0x6b452e, 0.55);
-const WOOD_DARK = mat("wood-dark", 0x543722, 0.6);
-const WOOD_LIGHT = mat("wood-light", 0x8a5f3f, 0.58);
-const BRASS = mat("brass", 0xd8b36a, 0.25, 0.85);
-const BRASS_LIGHT = mat("brass-light", 0xeccf8f, 0.22, 0.8);
+// Ceramic board + walnut + brushed brass
+const IVORY = mat("ivory", 0xf7f2e8, 0.34);
+const IVORY_SHADE = mat("ivory-shade", 0xe6dac3, 0.52);
+const IVORY_AO = mat("ivory-ao", 0xd6c7ac, 0.62);
+const PAD = mat("pad", 0xfcf7ec, 0.35);
+const WOOD = mat("wood", 0x5e3b28, 0.54);
+const WOOD_DARK = mat("wood-dark", 0x452a1b, 0.6);
+const WOOD_LIGHT = mat("wood-light", 0x875c3e, 0.56);
+const BRASS = mat("brass", 0xd8b36a, 0.24, 0.85);
+const BRASS_LIGHT = mat("brass-light", 0xedd195, 0.2, 0.84);
 
-// Pieces
-const BLUE = mat("blue", 0x2c7af6, 0.14, 0.06);
-const BLUE_DARK = mat("blue-dark", 0x1b5bd6, 0.2);
-const PINK = mat("pink", 0xf2687d, 0.32);
-const PINK_DARK = mat("pink-dark", 0xd94f68, 0.38);
-const PIECE_HIGHLIGHT = mat("highlight", 0xffffff, 0.25);
+// Heirloom pieces
+const BLUE = mat("blue", 0x2874f0, 0.12, 0.06);
+const BLUE_DARK = mat("blue-dark", 0x1a56c4, 0.2, 0.08);
+const PINK = mat("pink", 0xf05d74, 0.24, 0.02);
+const PINK_DARK = mat("pink-dark", 0xd6455d, 0.32, 0.04);
+const PEARL = mat("pearl", 0xfffdf7, 0.22, 0.04);
+const PIECE_HIGHLIGHT = mat("highlight", 0xffffff, 0.2);
 
-// Figurine (body / foot tinted at runtime per player)
-const FIG_BODY = mat("body", 0x4d8dff, 0.32);
-const FIG_BELLY = mat("belly", 0xfff8ee, 0.5);
-const FIG_FOOT = mat("foot", 0x1f5fd0, 0.4);
-const FIG_EYE = mat("eye", 0x243352, 0.22);
-const FIG_EYE_WHITE = mat("eye-white", 0xffffff, 0.25);
-const FIG_CHEEK = mat("cheek", 0xff9dbd, 0.6);
-const FIG_SPROUT = mat("sprout", 0x6fbf73, 0.6);
-const FIG_SPROUT_LIGHT = mat("sprout-light", 0x9ade8c, 0.6);
+// Matte-clay figurines (Pip & Momo)
+const CLAY_BLUE = mat("clay-blue", 0x4688f4, 0.62);
+const CLAY_BLUE_FOOT = mat("clay-blue-foot", 0x1f59c4, 0.68);
+const CLAY_PINK = mat("clay-pink", 0xf2687d, 0.62);
+const CLAY_PINK_FOOT = mat("clay-pink-foot", 0xc9425c, 0.68);
+const FIG_BELLY = mat("belly", 0xfff8ee, 0.72);
+const FIG_SCARF = mat("scarf", 0xf7efe0, 0.78);
+const FIG_CAPE = mat("cape", 0x6ba278, 0.75);
+const FIG_CAPE_LIGHT = mat("cape-light", 0x91c69b, 0.74);
+const FIG_EYE = mat("eye", 0x1e2b48, 0.16);
+const FIG_EYE_WHITE = mat("eye-white", 0xffffff, 0.18);
+const FIG_CHEEK = mat("cheek", 0xff9bbb, 0.68);
+const TOPPER_BLUE = mat("topper-blue", 0x2874f0, 0.3);
+const TOPPER_BLUE_GLOW = mat("topper-blue-glow", 0x9ec5ff, 0.32);
+const TOPPER_PINK = mat("topper-pink", 0xf05d74, 0.34);
+const TOPPER_GOLD = mat("topper-gold", 0xffd166, 0.38);
 
-// Garden
-const GREEN = mat("green", 0x63b56c, 0.8);
-const GREEN_DEEP = mat("green-deep", 0x4a9c5c, 0.82);
-const LEAF = mat("leaf", 0x4ea862, 0.72);
-const LEAF_LIGHT = mat("leaf-light", 0x8fd67c, 0.72);
-const SAGE = mat("sage", 0x8cc7a4, 0.62);
-const SAGE_DEEP = mat("sage-deep", 0x63ab8c, 0.64);
-const STONE = mat("stone", 0xcfc9bc, 0.9);
-const STONE_LIGHT = mat("stone-light", 0xe7e1d5, 0.9);
-const POT = mat("pot", 0xe7a67d, 0.7);
-const POT_CREAM = mat("pot-cream", 0xf6ead8, 0.55);
-const SOIL = mat("soil", 0x7a5540, 0.95);
-const PETAL_PINK = mat("petal-pink", 0xff7fae, 0.5);
-const PETAL_SOFT = mat("petal-soft", 0xffb2cd, 0.52);
+// Garden palette
+const GREEN = mat("green", 0x61ad6a, 0.78);
+const GREEN_DEEP = mat("green-deep", 0x478c56, 0.82);
+const LEAF = mat("leaf", 0x4fa35f, 0.72);
+const LEAF_LIGHT = mat("leaf-light", 0x92d47b, 0.72);
+const OLIVE = mat("olive", 0x769f5c, 0.8);
+const MOSS = mat("moss", 0x6d8e52, 0.9);
+const SAGE = mat("sage", 0x89c4a0, 0.64);
+const SAGE_DEEP = mat("sage-deep", 0x60a384, 0.66);
+const STONE = mat("stone", 0xc8c0b1, 0.9);
+const STONE_LIGHT = mat("stone-light", 0xe2dbce, 0.88);
+const STONE_DARK = mat("stone-dark", 0xa89f8f, 0.92);
+const POT = mat("pot", 0xd7825a, 0.74);
+const POT_RIM = mat("pot-rim", 0xe69b75, 0.7);
+const POT_CREAM = mat("pot-cream", 0xf4e8d5, 0.58);
+const SOIL = mat("soil", 0x634432, 0.96);
+const PETAL_PINK = mat("petal-pink", 0xff82ae, 0.52);
+const PETAL_SOFT = mat("petal-soft", 0xffbfd5, 0.54);
+const PETAL_DAISY = mat("petal-daisy", 0xfffcf4, 0.5);
+const LAVENDER = mat("lavender", 0x9b89d9, 0.56);
 const YELLOW = mat("yellow", 0xffd166, 0.45);
-const WIRE = mat("wire", 0x4a3b2f, 0.7);
+const WIRE = mat("wire", 0x47382b, 0.72);
+const BUTTERFLY_CREAM = mat("butterfly-cream", 0xffe8a3, 0.42);
+const BUTTERFLY_CORAL = mat("butterfly-coral", 0xff9eb3, 0.42);
+
 const BULB = new THREE.MeshStandardMaterial({
   name: "bulb",
   color: 0xffe394,
   emissive: 0xffe394,
-  emissiveIntensity: 1.6,
+  emissiveIntensity: 1.65,
+  roughness: 0.35,
+});
+
+const LANTERN_CORE = new THREE.MeshStandardMaterial({
+  name: "lantern-core",
+  color: 0xfff3cb,
+  emissive: 0xffd97d,
+  emissiveIntensity: 1.5,
   roughness: 0.35,
 });
 
@@ -91,6 +117,13 @@ const add = (parent, geometry, material, position = [0, 0, 0], rotation = [0, 0,
   parent.add(mesh);
   return mesh;
 };
+
+function pivot(name, x, y, z) {
+  const p = new THREE.Group();
+  p.name = name;
+  p.position.set(x, y, z);
+  return p;
+}
 
 function roundedSquare(size, radius) {
   const h = size / 2;
@@ -124,13 +157,13 @@ function roundedHole(cx, cy, size, radius) {
   return path;
 }
 
-function extrudeFlat(shape, depth, bevel = 0.04, curveSegments = 6) {
+function extrudeFlat(shape, depth, bevel = 0.04, curveSegments = 8, bevelSegments = 3) {
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,
     bevelSize: bevel,
-    bevelSegments: 2,
+    bevelSegments,
     curveSegments,
   });
   geo.rotateX(-Math.PI / 2);
@@ -139,20 +172,48 @@ function extrudeFlat(shape, depth, bevel = 0.04, curveSegments = 6) {
 
 const CELL_SPACING = 1.55;
 
-/** 1. Ivory ceramic board on a walnut plinth with brass corner rivets. */
+/** 1. Multi-tiered beveled walnut plinth, brushed-brass trim strips, stoneware slab with sculpted wells. */
 function makeBoard() {
   const g = group();
   g.name = "Board";
 
-  // Two-tier walnut base
-  add(g, extrudeFlat(roundedSquare(6.12, 0.92), 0.32, 0.05, 8), WOOD, [0, -0.76, 0]);
-  add(g, extrudeFlat(roundedSquare(5.86, 0.84), 0.08, 0.03, 8), WOOD_DARK, [0, -0.86, 0]);
+  // Two-tier walnut plinth with deep foot
+  add(g, extrudeFlat(roundedSquare(6.22, 0.96), 0.32, 0.06, 6, 2), WOOD, [0, -0.76, 0]);
+  add(g, extrudeFlat(roundedSquare(5.94, 0.86), 0.1, 0.035, 6, 2), WOOD_DARK, [0, -0.88, 0]);
 
-  // Recess floor (warm shaded ivory)
-  add(g, extrudeFlat(roundedSquare(5.64, 0.78), 0.2, 0.04), IVORY_SHADE, [0, -0.34, 0]);
+  // Thin brushed-brass trim collar wrapping the walnut/stoneware seam
+  const brassCollar = roundedSquare(5.84, 0.82);
+  brassCollar.holes.push(roundedHole(0, 0, 5.68, 0.77));
+  add(g, extrudeFlat(brassCollar, 0.065, 0.012, 6, 1), BRASS, [0, -0.4, 0]);
 
-  // Ceramic top frame with nine rounded-square wells
-  const frame = roundedSquare(5.65, 0.78);
+  // Recess stoneware floor
+  add(g, extrudeFlat(roundedSquare(5.64, 0.78), 0.2, 0.04, 5, 2), IVORY_SHADE, [0, -0.34, 0]);
+
+  // Subtle AO darkening frames + brass center inlay inside each basin
+  const aoGeo = extrudeFlat(
+    (() => {
+      const s = roundedSquare(1.38, 0.31);
+      s.holes.push(roundedHole(0, 0, 1.18, 0.25));
+      return s;
+    })(),
+    0.03,
+    0.008,
+    4,
+    1
+  );
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const x = (col - 1) * CELL_SPACING;
+      const z = (row - 1) * CELL_SPACING;
+      add(g, aoGeo, IVORY_AO, [x, -0.09, z]);
+      if (col === 1 && row === 1) {
+        add(g, new THREE.TorusGeometry(0.68, 0.018, 8, 32), BRASS_LIGHT, [x, 0.365, z], [-Math.PI / 2, 0, 0]);
+      }
+    }
+  }
+
+  // Glazed stoneware ceramic top frame with nine chamfered wells
+  const frame = roundedSquare(5.66, 0.78);
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3; col++) {
       const x = (col - 1) * CELL_SPACING;
@@ -160,283 +221,397 @@ function makeBoard() {
       frame.holes.push(roundedHole(x, -z, 1.36, 0.3));
     }
   }
-  add(g, extrudeFlat(frame, 0.36, 0.05, 8), IVORY, [0, -0.02, 0]);
+  add(g, extrudeFlat(frame, 0.36, 0.055, 6, 2), IVORY, [0, -0.02, 0]);
 
-  // Brass corner rivets
+  // Brushed-brass corner rivets & subtle alignment inlays
   for (const [x, z] of [
-    [-2.36, -2.36],
-    [2.36, -2.36],
-    [2.36, 2.36],
-    [-2.36, 2.36],
+    [-2.38, -2.38],
+    [2.38, -2.38],
+    [2.38, 2.38],
+    [-2.38, 2.38],
   ]) {
-    add(g, new THREE.CylinderGeometry(0.115, 0.13, 0.05, 18), BRASS, [x, 0.4, z]);
-    add(g, new THREE.SphereGeometry(0.07, 14, 10), BRASS_LIGHT, [x, 0.43, z], [0, 0, 0], [1, 0.55, 1]);
+    add(g, new THREE.CylinderGeometry(0.115, 0.135, 0.05, 20), BRASS, [x, 0.4, z]);
+    add(g, new THREE.SphereGeometry(0.068, 14, 10), BRASS_LIGHT, [x, 0.432, z], [0, 0, 0], [1, 0.52, 1]);
   }
-
-  // Subtle brass dots along the frame mid-edges
   for (const [x, z] of [
-    [-2.08, -2.08],
-    [2.08, -2.08],
-    [2.08, 2.08],
-    [-2.08, 2.08],
+    [0, -2.44],
+    [0, 2.44],
+    [-2.44, 0],
+    [2.44, 0],
   ]) {
-    add(g, new THREE.SphereGeometry(0.045, 10, 8), BRASS_LIGHT, [x, 0.395, z], [0, 0, 0], [1, 0.5, 1]);
+    add(g, new THREE.SphereGeometry(0.042, 10, 8), BRASS, [x, 0.4, z], [0, 0, 0], [1, 0.45, 1]);
   }
   return g;
 }
 
-/** 2. Individual ceramic cell pad that lifts on hover and shakes on invalid moves. */
+/** 2. Sculpted ceramic well pad with soft top cushion. */
 function makeCellPad() {
   const g = group();
   g.name = "CellPad";
-  add(g, extrudeFlat(roundedSquare(1.16, 0.25), 0.055, 0.018), PAD, [0, 0, 0]);
+  add(g, extrudeFlat(roundedSquare(1.16, 0.25), 0.055, 0.022, 8, 3), PAD, [0, 0, 0]);
   return g;
 }
 
-/** 3. Glossy electric-blue plus / cross piece. */
+/** 3. Heirloom cobalt porcelain + token on brushed-brass collar with pearl center pip. */
 function makeMarkX() {
   const g = group();
   g.name = "MarkX";
-  const barGeo = new THREE.CapsuleGeometry(0.165, 0.9, 10, 18);
-  add(g, barGeo, BLUE, [0, 0.26, 0], [Math.PI / 2, 0, 0]);
-  add(g, barGeo, BLUE, [0, 0.26, 0], [Math.PI / 2, 0, Math.PI / 2]);
-  add(g, new THREE.SphereGeometry(0.215, 18, 12), BLUE_DARK, [0, 0.25, 0], [0, 0, 0], [1, 0.6, 1]);
-  add(g, new THREE.SphereGeometry(0.085, 12, 10), BLUE, [0, 0.33, 0], [0, 0, 0], [1, 0.6, 1]);
-  // Glossy highlights
-  add(g, new THREE.SphereGeometry(0.062, 12, 8), PIECE_HIGHLIGHT, [-0.2, 0.44, -0.33], [0, 0, 0], [2.1, 0.35, 0.9]);
-  add(g, new THREE.SphereGeometry(0.05, 12, 8), PIECE_HIGHLIGHT, [0.33, 0.43, 0.14], [0, 0, 0], [1.8, 0.35, 0.8]);
+
+  // Brushed-brass base collar
+  add(g, new THREE.CylinderGeometry(0.42, 0.45, 0.055, 28), BRASS, [0, 0.04, 0]);
+  add(g, new THREE.TorusGeometry(0.42, 0.02, 10, 28), BRASS_LIGHT, [0, 0.068, 0], [-Math.PI / 2, 0, 0]);
+
+  // Sculpted cushion-beveled + cross in glossy cobalt porcelain
+  const arm = 0.47;
+  const halfW = 0.145;
+  const c = new THREE.Shape();
+  c.moveTo(-halfW, arm);
+  c.lineTo(halfW, arm);
+  c.lineTo(halfW, halfW);
+  c.lineTo(arm, halfW);
+  c.lineTo(arm, -halfW);
+  c.lineTo(halfW, -halfW);
+  c.lineTo(halfW, -arm);
+  c.lineTo(-halfW, -arm);
+  c.lineTo(-halfW, -halfW);
+  c.lineTo(-arm, -halfW);
+  c.lineTo(-arm, halfW);
+  c.lineTo(-halfW, halfW);
+  c.closePath();
+
+  add(g, extrudeFlat(c, 0.18, 0.06, 6, 4), BLUE, [0, 0.125, 0]);
+
+  // Recessed brass bezel & pearl ivory center pip
+  add(g, new THREE.CylinderGeometry(0.145, 0.155, 0.03, 22), BLUE_DARK, [0, 0.355, 0]);
+  add(g, new THREE.TorusGeometry(0.11, 0.018, 10, 24), BRASS_LIGHT, [0, 0.372, 0], [-Math.PI / 2, 0, 0]);
+  add(g, new THREE.SphereGeometry(0.088, 18, 12), PEARL, [0, 0.365, 0], [0, 0, 0], [1, 0.58, 1]);
+
+  // Subtle porcelain highlights on two arms
+  add(g, new THREE.SphereGeometry(0.052, 12, 8), PIECE_HIGHLIGHT, [-0.26, 0.36, -0.02], [0, 0, 0], [1.9, 0.3, 0.85]);
+  add(g, new THREE.SphereGeometry(0.045, 12, 8), PIECE_HIGHLIGHT, [0.02, 0.36, -0.26], [0, 0, 0], [0.85, 0.3, 1.8]);
   return g;
 }
 
-/** 4. Inflated candy-pink rubber ring. */
+/** 4. Heirloom glazed coral-rose ceramic O token with inner gold rim and brass footing. */
 function makeMarkO() {
   const g = group();
   g.name = "MarkO";
-  const ring = new THREE.TorusGeometry(0.42, 0.195, 26, 48);
-  add(g, ring, PINK, [0, 0.24, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.86]);
-  add(g, new THREE.TorusGeometry(0.42, 0.07, 14, 40), PINK_DARK, [0, 0.135, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.86]);
-  add(g, new THREE.SphereGeometry(0.1, 14, 10), PIECE_HIGHLIGHT, [-0.32, 0.385, -0.3], [0, 0, 0], [1.7, 0.38, 0.85]);
-  add(g, new THREE.SphereGeometry(0.06, 12, 8), PIECE_HIGHLIGHT, [0.26, 0.39, 0.3], [0, 0, 0], [1.5, 0.35, 0.8]);
+
+  // Weighted brushed-brass base ring
+  const brassBase = new THREE.TorusGeometry(0.42, 0.085, 14, 42);
+  add(g, brassBase, BRASS, [0, 0.095, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.65]);
+
+  // Sculpted coral-rose ceramic body
+  add(g, new THREE.TorusGeometry(0.42, 0.185, 28, 52), PINK, [0, 0.24, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.88]);
+  add(g, new THREE.TorusGeometry(0.42, 0.075, 14, 40), PINK_DARK, [0, 0.145, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.85]);
+
+  // Inner warm-gold chamfered rim accent
+  add(g, new THREE.TorusGeometry(0.255, 0.024, 12, 36), BRASS_LIGHT, [0, 0.255, 0], [-Math.PI / 2, 0, 0]);
+
+  // Glossy specular highlights
+  add(g, new THREE.SphereGeometry(0.085, 14, 10), PIECE_HIGHLIGHT, [-0.31, 0.39, -0.28], [0, 0, 0], [1.65, 0.34, 0.85]);
+  add(g, new THREE.SphereGeometry(0.052, 12, 8), PIECE_HIGHLIGHT, [0.27, 0.392, 0.28], [0, 0, 0], [1.45, 0.32, 0.78]);
   return g;
 }
 
-/**
- * 5. Cute garden mascot figurine with an articulated pivot rig:
- * root "Figurine" → "body" (lean/breath) → "leftArm"/"rightArm" (shoulder
- * pivots), "faceGroup" → "eyeLeft"/"eyeRight" (blink pivots), "topper"
- * (secondary-motion sprout). Feet stay on the root so the body can lean
- * without sliding. Positions below are relative to each pivot.
- */
-function pivot(name, x, y, z) {
-  const p = new THREE.Group();
-  p.name = name;
-  p.position.set(x, y, z);
-  return p;
-}
-
-function makeFigurine() {
+/** Shared helper for sculpted eyes, cheeks, smile, arms, feet, and emoteAnchor. */
+function addFigurineBaseRig({
+  name,
+  bodyMat,
+  footMat,
+  bellyMat,
+  isPip,
+}) {
   const g = group();
-  g.name = "Figurine";
+  g.name = name;
 
-  // Feet stay planted on the root.
-  add(g, new THREE.SphereGeometry(0.17, 16, 12), FIG_FOOT, [-0.21, 0.095, 0.1], [0, 0.2, 0], [1.1, 0.62, 1.25]);
-  add(g, new THREE.SphereGeometry(0.17, 16, 12), FIG_FOOT, [0.21, 0.095, 0.1], [0, -0.2, 0], [1.1, 0.62, 1.25]);
+  // Articulated feet at root level so foot-taps happen without sliding body
+  const leftFoot = pivot("leftFoot", -0.21, 0.085, 0.1);
+  add(leftFoot, new THREE.SphereGeometry(0.165, 16, 12), footMat, [0, 0, 0], [0, 0.22, 0], [1.08, 0.58, 1.28]);
+  g.add(leftFoot);
 
-  // Body pivot near the hips (abs y 0.18); children are offset from it.
-  const body = pivot("body", 0, 0.18, 0);
+  const rightFoot = pivot("rightFoot", 0.21, 0.085, 0.1);
+  add(rightFoot, new THREE.SphereGeometry(0.165, 16, 12), footMat, [0, 0, 0], [0, -0.22, 0], [1.08, 0.58, 1.28]);
+  g.add(rightFoot);
+
+  const body = pivot("body", 0, 0.17, 0);
   g.add(body);
 
-  // Round body + belly
-  add(body, new THREE.SphereGeometry(0.5, 28, 22), FIG_BODY, [0, 0.44, 0], [0, 0, 0], [1, 1.08, 0.86]);
-  add(body, new THREE.SphereGeometry(0.31, 22, 16), FIG_BELLY, [0, 0.34, 0.25], [0, 0, 0], [1, 1.02, 0.55]);
+  if (isPip) {
+    // Pip: sculpted matte-clay teardrop/acorn silhouette
+    add(body, new THREE.SphereGeometry(0.49, 28, 22), bodyMat, [0, 0.4, 0], [0, 0, 0], [1.02, 1.0, 0.9]);
+    add(body, new THREE.SphereGeometry(0.4, 24, 18), bodyMat, [0, 0.68, -0.02], [0, 0, 0], [0.94, 0.92, 0.88]);
+    add(body, new THREE.SphereGeometry(0.3, 20, 16), bellyMat, [0, 0.34, 0.27], [0, 0, 0], [0.96, 0.95, 0.48]);
+    // Cozy warm-cream scarf collar + side knot tail
+    add(body, new THREE.TorusGeometry(0.34, 0.075, 14, 28), FIG_SCARF, [0, 0.56, 0.02], [Math.PI / 2 + 0.1, 0, 0], [1.05, 1, 0.85]);
+    add(body, new THREE.CapsuleGeometry(0.055, 0.16, 6, 10), FIG_SCARF, [0.27, 0.42, 0.25], [0.4, 0, -0.35]);
+  } else {
+    // Momo: sculpted plump berry silhouette
+    add(body, new THREE.SphereGeometry(0.51, 28, 22), bodyMat, [0, 0.44, 0], [0, 0, 0], [1.05, 1.05, 0.9]);
+    add(body, new THREE.SphereGeometry(0.31, 22, 16), bellyMat, [0, 0.36, 0.28], [0, 0, 0], [1.0, 0.98, 0.52]);
+    // Leafy sage-green scalloped capelet around shoulders
+    add(body, new THREE.TorusGeometry(0.36, 0.068, 12, 28), FIG_CAPE, [0, 0.54, 0.01], [Math.PI / 2 + 0.08, 0, 0], [1.04, 1, 0.82]);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.25;
+      add(
+        body,
+        new THREE.SphereGeometry(0.11, 12, 10),
+        i % 2 === 0 ? FIG_CAPE : FIG_CAPE_LIGHT,
+        [Math.sin(a) * 0.37, 0.49, Math.cos(a) * 0.33],
+        [0.45, a, 0],
+        [1.1, 0.42, 0.8]
+      );
+    }
+  }
 
-  // Arms on shoulder pivots (abs ±0.47, 0.58, 0.02 → rel body ±0.47, 0.40, 0.02).
-  const leftArm = pivot("leftArm", -0.47, 0.4, 0.02);
-  add(leftArm, new THREE.SphereGeometry(0.15, 16, 12), FIG_BODY, [-0.02, 0.18, 0], [0, 0, -0.5], [0.72, 1.15, 0.8]);
+  // Articulated arms on shoulder pivots
+  const armY = isPip ? 0.42 : 0.4;
+  const leftArm = pivot("leftArm", -0.46, armY, 0.03);
+  add(leftArm, new THREE.SphereGeometry(0.145, 16, 12), bodyMat, [-0.02, 0.17, 0], [0, 0, -0.5], [0.74, 1.18, 0.82]);
   body.add(leftArm);
-  const rightArm = pivot("rightArm", 0.47, 0.4, 0.02);
-  add(rightArm, new THREE.SphereGeometry(0.15, 16, 12), FIG_BODY, [0.02, 0.18, 0], [0, 0, 0.5], [0.72, 1.15, 0.8]);
+
+  const rightArm = pivot("rightArm", 0.46, armY, 0.03);
+  add(rightArm, new THREE.SphereGeometry(0.145, 16, 12), bodyMat, [0.02, 0.17, 0], [0, 0, 0.5], [0.74, 1.18, 0.82]);
   body.add(rightArm);
 
-  // Face pivot (abs y 0.78, z 0.20 → rel body 0, 0.60, 0.20).
-  const face = pivot("faceGroup", 0, 0.6, 0.2);
+  // Face pivot with glossy eyes + catchlights + rosy cheeks + smile
+  const face = pivot("faceGroup", 0, isPip ? 0.66 : 0.61, 0.22);
   body.add(face);
   for (const side of [-1, 1]) {
-    const eye = pivot(side < 0 ? "eyeLeft" : "eyeRight", side * 0.17, 0.04, 0.185);
-    add(eye, new THREE.SphereGeometry(0.115, 18, 14), FIG_EYE_WHITE, [0, 0, 0], [0, 0, 0], [0.9, 1.05, 0.55]);
-    add(eye, new THREE.SphereGeometry(0.062, 14, 12), FIG_EYE, [-side * 0.01, 0.005, 0.07], [0, 0, 0], [1, 1.05, 0.55]);
-    add(eye, new THREE.SphereGeometry(0.025, 10, 8), FIG_EYE_WHITE, [-side * 0.025, 0.04, 0.1], [0, 0, 0], [1, 1, 0.6]);
+    const eye = pivot(side < 0 ? "eyeLeft" : "eyeRight", side * 0.165, 0.04, 0.18);
+    add(eye, new THREE.SphereGeometry(0.108, 18, 14), FIG_EYE_WHITE, [0, 0, 0], [0, 0, 0], [0.92, 1.06, 0.56]);
+    add(eye, new THREE.SphereGeometry(0.068, 16, 12), FIG_EYE, [-side * 0.01, 0.004, 0.062], [0, 0, 0], [1, 1.06, 0.56]);
+    add(eye, new THREE.SphereGeometry(0.026, 10, 8), FIG_EYE_WHITE, [-side * 0.025, 0.038, 0.098], [0, 0, 0], [1, 1, 0.6]);
     face.add(eye);
-    // Cheek blush rides the face group but not the blink scale.
-    add(face, new THREE.SphereGeometry(0.07, 12, 10), FIG_CHEEK, [side * 0.32, -0.09, 0.1], [0, 0, 0], [1.25, 0.72, 0.42]);
+    add(
+      face,
+      new THREE.SphereGeometry(0.072, 12, 10),
+      FIG_CHEEK,
+      [side * 0.3, -0.085, 0.09],
+      [0, 0, 0],
+      [1.26, 0.72, 0.44]
+    );
   }
-  // Smile
-  add(
-    face,
-    new THREE.TorusGeometry(0.095, 0.022, 8, 18, Math.PI),
-    FIG_EYE,
-    [0, -0.01, 0.23],
-    [0, 0, Math.PI],
-    [1, 0.8, 1]
-  );
+  add(face, new THREE.TorusGeometry(0.086, 0.02, 8, 18, Math.PI), FIG_EYE, [0, -0.015, 0.22], [0, 0, Math.PI], [1, 0.78, 1]);
 
-  // Topper (sprout) on its own spring pivot (abs y 1.19 → rel body 1.01).
-  const topper = pivot("topper", 0, 1.01, 0);
-  add(topper, new THREE.CylinderGeometry(0.032, 0.042, 0.16, 10), FIG_SPROUT, [0, 0.18, 0]);
-  add(topper, new THREE.SphereGeometry(0.14, 14, 10), FIG_SPROUT, [-0.13, 0.12, 0], [0, 0, 0.6], [1.35, 0.55, 0.8]);
-  add(topper, new THREE.SphereGeometry(0.13, 14, 10), FIG_SPROUT_LIGHT, [0.13, 0.13, 0], [0, 0, -0.6], [1.35, 0.55, 0.8]);
-  add(topper, new THREE.SphereGeometry(0.095, 12, 10), FIG_SPROUT_LIGHT, [0, 0.11, 0.02], [0, 0, 0], [1, 1, 0.9]);
+  // Topper on its own secondary-motion spring pivot
+  const topper = pivot("topper", 0, isPip ? 1.03 : 0.99, 0);
+  if (isPip) {
+    // Springy cobalt + crest
+    add(topper, new THREE.CylinderGeometry(0.032, 0.044, 0.17, 10), TOPPER_BLUE, [0, 0.085, 0]);
+    const barGeo = new THREE.CapsuleGeometry(0.055, 0.18, 6, 10);
+    add(topper, barGeo, TOPPER_BLUE, [0, 0.23, 0], [0, 0, Math.PI / 2]);
+    add(topper, barGeo, TOPPER_BLUE, [0, 0.23, 0], [0, 0, 0]);
+    add(topper, new THREE.SphereGeometry(0.055, 10, 8), TOPPER_BLUE_GLOW, [0, 0.23, 0.04]);
+  } else {
+    // Bouncy coral-ring flower bud topper
+    add(topper, new THREE.CylinderGeometry(0.03, 0.042, 0.15, 10), FIG_CAPE, [0, 0.075, 0]);
+    add(topper, new THREE.TorusGeometry(0.115, 0.05, 12, 24), TOPPER_PINK, [0, 0.21, 0], [0.22, 0, 0]);
+    add(topper, new THREE.SphereGeometry(0.068, 12, 10), TOPPER_GOLD, [0, 0.21, 0.02]);
+    add(topper, new THREE.SphereGeometry(0.08, 10, 8), FIG_CAPE_LIGHT, [-0.11, 0.11, 0], [0, 0, 0.55], [1.3, 0.45, 0.8]);
+  }
   body.add(topper);
+
+  // Empty micro-emote anchor above the topper
+  const emoteAnchor = pivot("emoteAnchor", 0, 1.56, 0);
+  g.add(emoteAnchor);
+
   return g;
 }
 
-/** 6. Leafy potted plant. */
+/** 5a. Cobalt Companion "Pip" */
+function makeFigurineX() {
+  return addFigurineBaseRig({
+    name: "FigurineX",
+    bodyMat: CLAY_BLUE,
+    footMat: CLAY_BLUE_FOOT,
+    bellyMat: FIG_BELLY,
+    isPip: true,
+  });
+}
+
+/** 5b. Coral Companion "Momo" */
+function makeFigurineO() {
+  return addFigurineBaseRig({
+    name: "FigurineO",
+    bodyMat: CLAY_PINK,
+    footMat: CLAY_PINK_FOOT,
+    bellyMat: FIG_BELLY,
+    isPip: false,
+  });
+}
+
+/** 6. Leafy potted plant in fluted cream ceramic pot. */
 function makePlant() {
   const g = group();
   g.name = "Plant";
-  add(g, new THREE.CylinderGeometry(0.24, 0.18, 0.34, 18), POT, [0, 0.17, 0]);
-  add(g, new THREE.TorusGeometry(0.245, 0.042, 10, 22), POT_CREAM, [0, 0.335, 0], [-Math.PI / 2, 0, 0]);
+  add(g, new THREE.CylinderGeometry(0.24, 0.18, 0.34, 14), POT_CREAM, [0, 0.17, 0]);
+  add(g, new THREE.TorusGeometry(0.245, 0.04, 10, 20), POT_CREAM, [0, 0.335, 0], [-Math.PI / 2, 0, 0]);
   add(g, new THREE.CylinderGeometry(0.21, 0.21, 0.04, 16), SOIL, [0, 0.34, 0]);
-  add(g, new THREE.CylinderGeometry(0.035, 0.048, 0.32, 10), LEAF, [0, 0.5, 0]);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.3;
+  add(g, new THREE.CylinderGeometry(0.032, 0.045, 0.32, 8), LEAF, [0, 0.5, 0]);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.25;
     add(
       g,
-      new THREE.SphereGeometry(0.17, 14, 10),
+      new THREE.SphereGeometry(0.165, 12, 10),
       i % 2 ? LEAF_LIGHT : GREEN,
-      [Math.cos(a) * 0.17, 0.64 + (i % 2) * 0.07, Math.sin(a) * 0.17],
-      [0, -a, 0.42],
-      [1.45, 0.52, 0.92]
+      [Math.cos(a) * 0.17, 0.62 + (i % 3) * 0.055, Math.sin(a) * 0.17],
+      [0, -a, 0.44],
+      [1.45, 0.48, 0.92]
     );
   }
-  add(g, new THREE.SphereGeometry(0.145, 14, 10), LEAF_LIGHT, [0, 0.8, 0], [0, 0, 0], [1, 1.28, 1]);
-  add(g, new THREE.SphereGeometry(0.1, 12, 8), LEAF, [0.16, 0.84, 0.08], [0, 0, -0.5], [1.2, 0.6, 0.9]);
+  add(g, new THREE.SphereGeometry(0.135, 12, 10), LEAF_LIGHT, [0, 0.82, 0], [0, 0, 0], [1, 1.24, 1]);
   return g;
 }
 
-/** 7. Potted succulent with a rosette of fat sage leaves. */
+/** 7. Potted rosette succulent in a fluted terracotta pot. */
 function makeSucculent() {
   const g = group();
   g.name = "Succulent";
-  add(g, new THREE.CylinderGeometry(0.3, 0.22, 0.36, 20), POT_CREAM, [0, 0.18, 0]);
-  add(g, new THREE.TorusGeometry(0.3, 0.05, 10, 24), POT, [0, 0.365, 0], [-Math.PI / 2, 0, 0]);
-  add(g, new THREE.CylinderGeometry(0.265, 0.265, 0.05, 18), SOIL, [0, 0.385, 0]);
+  // Fluted terracotta pot body
+  add(g, new THREE.CylinderGeometry(0.3, 0.21, 0.36, 14), POT, [0, 0.18, 0]);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    add(g, new THREE.CapsuleGeometry(0.025, 0.22, 4, 6), POT_RIM, [Math.cos(a) * 0.255, 0.18, Math.sin(a) * 0.255], [0, -a, -0.22]);
+  }
+  add(g, new THREE.TorusGeometry(0.3, 0.048, 10, 22), POT_RIM, [0, 0.365, 0], [-Math.PI / 2, 0, 0]);
+  add(g, new THREE.CylinderGeometry(0.265, 0.265, 0.045, 16), SOIL, [0, 0.382, 0]);
   for (let ring = 0; ring < 3; ring++) {
     const count = 8 - ring * 2;
-    const radius = 0.2 - ring * 0.06;
-    const y = 0.46 + ring * 0.085;
+    const radius = 0.2 - ring * 0.058;
+    const y = 0.455 + ring * 0.082;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + ring * 0.45;
       add(
         g,
-        new THREE.SphereGeometry(0.13 - ring * 0.02, 16, 12),
+        new THREE.SphereGeometry(0.125 - ring * 0.018, 12, 10),
         ring === 0 ? SAGE_DEEP : ring === 1 ? SAGE : LEAF_LIGHT,
         [Math.cos(a) * radius, y, Math.sin(a) * radius],
-        [0, -a, 0.5 - ring * 0.15],
-        [1.55 - ring * 0.25, 0.52, 0.95]
+        [0, -a, 0.52 - ring * 0.14],
+        [1.55 - ring * 0.25, 0.5, 0.92]
       );
     }
   }
-  add(g, new THREE.SphereGeometry(0.115, 16, 12), LEAF_LIGHT, [0, 0.68, 0], [0, 0, 0], [1, 1.15, 1]);
-  add(g, new THREE.SphereGeometry(0.07, 12, 10), PETAL_SOFT, [0.02, 0.78, 0], [0, 0, 0], [1, 1, 1]);
+  add(g, new THREE.SphereGeometry(0.11, 12, 10), LEAF_LIGHT, [0, 0.67, 0]);
+  add(g, new THREE.SphereGeometry(0.068, 10, 8), PETAL_SOFT, [0.02, 0.77, 0]);
   return g;
 }
 
-/** 8. Full rounded bush with a few blossoms. */
+/** 8. Multi-cluster hydrangea / boxwood shrub (overlapping organic foliage puffs, never a single sphere). */
 function makeBush() {
   const g = group();
   g.name = "Bush";
-  add(g, new THREE.SphereGeometry(0.56, 22, 18), GREEN, [0, 0.44, 0], [0, 0, 0], [1.05, 0.9, 1]);
-  add(g, new THREE.SphereGeometry(0.42, 20, 16), GREEN_DEEP, [-0.44, 0.34, 0.08], [0, 0, 0], [1, 0.9, 1]);
-  add(g, new THREE.SphereGeometry(0.4, 20, 16), LEAF, [0.44, 0.33, -0.06], [0, 0, 0], [1, 0.92, 1]);
-  add(g, new THREE.SphereGeometry(0.36, 20, 16), LEAF_LIGHT, [0.06, 0.78, 0.06], [0, 0, 0], [1.05, 0.88, 1]);
-  add(g, new THREE.SphereGeometry(0.27, 18, 14), LEAF_LIGHT, [-0.32, 0.62, -0.22], [0, 0, 0], [1, 0.9, 1]);
-  // Blossoms
-  for (const [x, y, z, c] of [
-    [0.28, 0.68, 0.34, PETAL_PINK],
-    [-0.28, 0.52, 0.42, PETAL_SOFT],
-    [0.48, 0.46, 0.14, YELLOW],
-    [-0.05, 0.46, 0.52, PETAL_PINK],
+  const clusters = [
+    [0, 0.42, 0, 0.38, GREEN, [1.05, 0.92, 1]],
+    [-0.36, 0.32, 0.16, 0.31, GREEN_DEEP, [1.05, 0.9, 1]],
+    [0.37, 0.33, -0.1, 0.32, LEAF, [1, 0.9, 1.05]],
+    [0.14, 0.35, 0.34, 0.28, OLIVE, [1, 0.88, 1]],
+    [-0.22, 0.31, -0.32, 0.29, GREEN_DEEP, [1.05, 0.9, 1]],
+    [-0.16, 0.64, 0.14, 0.27, LEAF_LIGHT, [1, 0.9, 1]],
+    [0.2, 0.62, -0.06, 0.26, GREEN, [1.04, 0.88, 1]],
+    [0.02, 0.76, 0.04, 0.22, LEAF_LIGHT, [1.08, 0.86, 1.02]],
+    [0.44, 0.44, 0.22, 0.22, LEAF, [1, 0.88, 1]],
+    [-0.44, 0.42, -0.14, 0.22, OLIVE, [1, 0.88, 1]],
+  ];
+  for (const [x, y, z, r, m, sc] of clusters) {
+    add(g, new THREE.DodecahedronGeometry(r, 1), m, [x, y, z], [x * 0.6, z * 0.8, 0], sc);
+  }
+  // Hydrangea blossom clusters
+  for (const [cx, cy, cz, c] of [
+    [0.24, 0.64, 0.28, PETAL_SOFT],
+    [-0.26, 0.52, 0.36, PETAL_PINK],
+    [0.4, 0.46, -0.14, PETAL_DAISY],
+    [-0.08, 0.74, 0.22, YELLOW],
   ]) {
-    add(g, new THREE.SphereGeometry(0.07, 10, 8), c, [x, y, z], [0, 0, 0], [1, 0.75, 0.8]);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      add(g, new THREE.SphereGeometry(0.055, 8, 6), c, [cx + Math.cos(a) * 0.045, cy + (i % 2) * 0.02, cz + Math.sin(a) * 0.045]);
+    }
   }
   return g;
 }
 
-/** 9. Low wooden garden fence segment (2 units long). */
+/** 9. Low curving painted-wood garden fence segment. */
 function makeFence() {
   const g = group();
   g.name = "Fence";
-  for (const x of [-0.86, 0.86]) {
-    add(g, new THREE.CapsuleGeometry(0.085, 0.62, 8, 14), WOOD_LIGHT, [x, 0.4, 0]);
-    add(g, new THREE.SphereGeometry(0.1, 14, 10), WOOD_LIGHT, [x, 0.83, 0], [0, 0, 0], [1, 0.8, 1]);
+  for (const x of [-0.88, 0, 0.88]) {
+    const h = x === 0 ? 0.52 : 0.64;
+    add(g, new THREE.CapsuleGeometry(0.075, h, 6, 12), WOOD_LIGHT, [x, h * 0.5 + 0.08, 0]);
+    if (x !== 0) {
+      add(g, new THREE.SphereGeometry(0.095, 12, 10), WOOD, [x, 0.83, 0], [0, 0, 0], [1, 0.82, 1]);
+    }
   }
-  for (const y of [0.32, 0.58]) {
-    add(g, new THREE.CapsuleGeometry(0.052, 1.72, 8, 12), WOOD_LIGHT, [0, y, 0], [0, 0, Math.PI / 2]);
+  for (const y of [0.3, 0.58]) {
+    add(g, new THREE.CapsuleGeometry(0.046, 1.76, 6, 10), WOOD_LIGHT, [0, y, 0], [0, 0, Math.PI / 2]);
   }
   return g;
 }
 
-/** 10. String of glowing fairy lights strung between two wooden posts. */
+/** 10. Draped festoon string lights between carved garden posts. */
 function makeFairyLights() {
   const g = group();
   g.name = "FairyLights";
   for (const x of [-2.2, 2.2]) {
-    add(g, new THREE.CylinderGeometry(0.065, 0.085, 1.18, 12), WOOD_LIGHT, [x, 0.6, 0]);
-    add(g, new THREE.SphereGeometry(0.105, 16, 12), WOOD, [x, 1.24, 0]);
-    add(g, new THREE.CylinderGeometry(0.15, 0.18, 0.08, 14), WOOD_DARK, [x, 0.04, 0]);
+    add(g, new THREE.CylinderGeometry(0.065, 0.085, 1.24, 12), WOOD_LIGHT, [x, 0.62, 0]);
+    add(g, new THREE.SphereGeometry(0.105, 14, 10), WOOD, [x, 1.28, 0]);
+    add(g, new THREE.CylinderGeometry(0.15, 0.18, 0.08, 12), WOOD_DARK, [x, 0.04, 0]);
   }
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-2.2, 1.22, 0),
-    new THREE.Vector3(-1.15, 0.93, 0.06),
-    new THREE.Vector3(0, 0.78, 0.1),
-    new THREE.Vector3(1.15, 0.93, 0.06),
-    new THREE.Vector3(2.2, 1.22, 0),
+    new THREE.Vector3(-2.2, 1.26, 0),
+    new THREE.Vector3(-1.15, 0.96, 0.06),
+    new THREE.Vector3(0, 0.8, 0.1),
+    new THREE.Vector3(1.15, 0.96, 0.06),
+    new THREE.Vector3(2.2, 1.26, 0),
   ]);
-  add(g, new THREE.TubeGeometry(curve, 36, 0.024, 6, false), WIRE);
-  const bulbGeo = new THREE.SphereGeometry(0.088, 14, 12);
-  const capGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.07, 8);
+  add(g, new THREE.TubeGeometry(curve, 32, 0.022, 6, false), WIRE);
+  const bulbGeo = new THREE.SphereGeometry(0.085, 12, 10);
+  const capGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.065, 8);
   for (let i = 0; i < 9; i++) {
     const t = 0.07 + (i / 8) * 0.86;
     const pt = curve.getPoint(t);
     add(g, capGeo, WIRE, [pt.x, pt.y - 0.03, pt.z]);
-    add(g, bulbGeo, BULB, [pt.x, pt.y - 0.13, pt.z], [0, 0, 0], [1, 1.15, 1]);
+    add(g, bulbGeo, BULB, [pt.x, pt.y - 0.125, pt.z], [0, 0, 0], [1, 1.15, 1]);
   }
   return g;
 }
 
-/** 11. Rounded miniature stones. */
+/** 11. Rounded mossy courtyard stones & pebbles. */
 function makeStone() {
   const g = group();
   g.name = "Stone";
-  add(g, new THREE.SphereGeometry(0.26, 14, 10), STONE, [0, 0.11, 0], [0, 0.4, 0], [1.3, 0.65, 1]);
-  add(g, new THREE.SphereGeometry(0.16, 12, 8), STONE_LIGHT, [0.25, 0.07, 0.14], [0, 0, 0], [1.2, 0.6, 1]);
-  add(g, new THREE.SphereGeometry(0.1, 10, 8), STONE, [-0.24, 0.05, 0.18], [0, 0, 0], [1, 0.7, 1]);
+  add(g, new THREE.DodecahedronGeometry(0.24, 1), STONE, [0, 0.1, 0], [0.2, 0.4, 0], [1.32, 0.58, 1.05]);
+  add(g, new THREE.DodecahedronGeometry(0.15, 1), STONE_LIGHT, [0.24, 0.065, 0.13], [0, 0.8, 0.2], [1.2, 0.56, 0.95]);
+  add(g, new THREE.SphereGeometry(0.12, 10, 8), MOSS, [-0.18, 0.055, 0.14], [0, 0, 0], [1.25, 0.5, 1.05]);
   return g;
 }
 
-/** 12. Playful miniature pink flower cluster. */
+/** 12. Multi-species wildflower tuft (pink cosmos, white daisy, lavender sprig, buttercup). */
 function makeFlower() {
   const g = group();
   g.name = "Flower";
-  add(g, new THREE.CylinderGeometry(0.024, 0.03, 0.44, 8), LEAF, [0, 0.22, 0]);
-  add(g, new THREE.SphereGeometry(0.1, 10, 8), LEAF_LIGHT, [0.09, 0.18, 0.02], [0, 0, -0.6], [1.4, 0.4, 0.8]);
-  add(g, new THREE.SphereGeometry(0.09, 10, 8), LEAF, [-0.08, 0.25, 0.03], [0, 0, 0.6], [1.3, 0.4, 0.8]);
+  // Pink cosmos bloom
+  add(g, new THREE.CylinderGeometry(0.022, 0.028, 0.44, 6), LEAF, [0, 0.22, 0]);
+  add(g, new THREE.SphereGeometry(0.095, 10, 8), LEAF_LIGHT, [0.09, 0.18, 0.02], [0, 0, -0.6], [1.4, 0.38, 0.8]);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    add(
-      g,
-      new THREE.SphereGeometry(0.095, 12, 10),
-      i % 2 ? PETAL_PINK : PETAL_SOFT,
-      [Math.cos(a) * 0.14, 0.46, Math.sin(a) * 0.14],
-      [0, 0, 0],
-      [1.25, 0.48, 1.25]
-    );
+    add(g, new THREE.SphereGeometry(0.088, 10, 8), i % 2 ? PETAL_PINK : PETAL_SOFT, [Math.cos(a) * 0.13, 0.45, Math.sin(a) * 0.13], [0, 0, 0], [1.25, 0.45, 1.25]);
   }
-  add(g, new THREE.SphereGeometry(0.085, 12, 10), YELLOW, [0, 0.48, 0], [0, 0, 0], [1, 0.72, 1]);
-  // Small side bud
-  add(g, new THREE.CylinderGeometry(0.02, 0.024, 0.26, 6), LEAF, [0.15, 0.13, 0.08], [0.35, 0, -0.35]);
-  add(g, new THREE.SphereGeometry(0.075, 10, 8), PETAL_PINK, [0.19, 0.28, 0.11], [0, 0, 0], [1, 0.7, 1]);
+  add(g, new THREE.SphereGeometry(0.075, 10, 8), YELLOW, [0, 0.47, 0], [0, 0, 0], [1, 0.72, 1]);
+
+  // White daisy sprig
+  add(g, new THREE.CylinderGeometry(0.016, 0.02, 0.3, 6), LEAF, [0.16, 0.15, 0.1], [0.25, 0, -0.35]);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    add(g, new THREE.SphereGeometry(0.055, 8, 6), PETAL_DAISY, [0.21 + Math.cos(a) * 0.075, 0.3, 0.14 + Math.sin(a) * 0.075], [0, 0, 0], [1.2, 0.45, 1.2]);
+  }
+  add(g, new THREE.SphereGeometry(0.045, 8, 6), YELLOW, [0.21, 0.31, 0.14]);
+
+  // Lavender sprig
+  add(g, new THREE.CylinderGeometry(0.015, 0.018, 0.34, 6), SAGE_DEEP, [-0.15, 0.17, 0.08], [0.18, 0, 0.3]);
+  for (let k = 0; k < 3; k++) {
+    add(g, new THREE.SphereGeometry(0.046, 8, 6), LAVENDER, [-0.21 - k * 0.015, 0.28 + k * 0.06, 0.11 + k * 0.015], [0, 0, 0], [0.9, 1.2, 0.9]);
+  }
   return g;
 }
 
@@ -456,7 +631,152 @@ function makeSparkle() {
     else s.lineTo(x, y);
   }
   s.closePath();
-  add(g, extrudeFlat(s, 0.04, 0.01), YELLOW);
+  add(g, extrudeFlat(s, 0.04, 0.01, 4, 1), YELLOW);
+  return g;
+}
+
+/** 14. Irregular beveled flagstone stepping tile with moss accent. */
+function makeFlagstone() {
+  const g = group();
+  g.name = "Flagstone";
+  const s = new THREE.Shape();
+  s.moveTo(-0.44, -0.3);
+  s.lineTo(0.18, -0.36);
+  s.lineTo(0.46, -0.06);
+  s.lineTo(0.32, 0.34);
+  s.lineTo(-0.24, 0.32);
+  s.lineTo(-0.48, 0.04);
+  s.closePath();
+  add(g, extrudeFlat(s, 0.06, 0.02, 4, 2), STONE_LIGHT, [0, 0, 0]);
+  add(g, new THREE.SphereGeometry(0.11, 8, 6), MOSS, [-0.36, 0.04, 0.24], [0, 0, 0], [1.3, 0.45, 0.9]);
+  add(g, new THREE.DodecahedronGeometry(0.08, 0), STONE_DARK, [0.34, 0.04, -0.22], [0, 0.4, 0], [1.2, 0.5, 1]);
+  return g;
+}
+
+/** 15. Miniature brass & frosted-ceramic garden lantern. */
+function makeLantern() {
+  const g = group();
+  g.name = "Lantern";
+  add(g, new THREE.CylinderGeometry(0.19, 0.22, 0.1, 10), STONE_DARK, [0, 0.05, 0]);
+  add(g, new THREE.CylinderGeometry(0.14, 0.16, 0.06, 12), BRASS, [0, 0.13, 0]);
+  add(g, new THREE.CylinderGeometry(0.115, 0.115, 0.24, 12), LANTERN_CORE, [0, 0.28, 0]);
+  // Corner ribs
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    add(g, new THREE.CylinderGeometry(0.015, 0.015, 0.26, 6), BRASS, [Math.cos(a) * 0.125, 0.28, Math.sin(a) * 0.125]);
+  }
+  add(g, new THREE.ConeGeometry(0.2, 0.14, 12), BRASS, [0, 0.46, 0]);
+  add(g, new THREE.SphereGeometry(0.045, 10, 8), BRASS_LIGHT, [0, 0.55, 0]);
+  return g;
+}
+
+/** 16. Carved wooden pergola/trellis corner post wrapped with climbing vines. */
+function makeTrellis() {
+  const g = group();
+  g.name = "Trellis";
+  for (const x of [-0.42, 0.42]) {
+    add(g, new THREE.CylinderGeometry(0.05, 0.06, 1.55, 8), WOOD, [x, 0.77, 0]);
+    add(g, new THREE.SphereGeometry(0.07, 10, 8), WOOD_LIGHT, [x, 1.57, 0]);
+  }
+  for (const y of [0.48, 0.88, 1.28]) {
+    add(g, new THREE.BoxGeometry(0.96, 0.045, 0.045), WOOD_LIGHT, [0, y, 0]);
+  }
+  for (const x of [-0.14, 0.14]) {
+    add(g, new THREE.BoxGeometry(0.036, 1.1, 0.036), WOOD_LIGHT, [x, 0.88, 0]);
+  }
+  // Climbing ivy leaf clusters + tiny blossoms
+  for (let i = 0; i < 9; i++) {
+    const t = i / 8;
+    const x = -0.38 + t * 0.76 + Math.sin(i * 1.9) * 0.08;
+    const y = 0.25 + t * 1.15;
+    add(g, new THREE.SphereGeometry(0.11, 8, 6), i % 2 ? LEAF : LEAF_LIGHT, [x, y, 0.05], [0.2, i * 0.7, 0.3], [1.2, 0.55, 0.9]);
+    if (i % 3 === 1) {
+      add(g, new THREE.SphereGeometry(0.055, 8, 6), PETAL_SOFT, [x + 0.06, y + 0.05, 0.09]);
+    }
+  }
+  return g;
+}
+
+/** 17. Stylized dappled garden tree for outer perimeter framing. */
+function makeTree() {
+  const g = group();
+  g.name = "Tree";
+  add(g, new THREE.CylinderGeometry(0.12, 0.2, 1.45, 10), WOOD, [0, 0.72, 0], [0, 0, 0.04]);
+  add(g, new THREE.CylinderGeometry(0.06, 0.1, 0.65, 8), WOOD_LIGHT, [0.16, 1.22, 0.08], [0.2, 0, -0.55]);
+  const canopy = [
+    [0, 1.85, 0, 0.78, GREEN, [1.1, 0.92, 1.05]],
+    [-0.52, 1.55, 0.22, 0.58, GREEN_DEEP, [1.05, 0.88, 1]],
+    [0.54, 1.62, -0.16, 0.56, OLIVE, [1.05, 0.9, 1]],
+    [0.12, 2.28, 0.14, 0.52, LEAF_LIGHT, [1.05, 0.86, 1.05]],
+    [-0.24, 1.95, -0.4, 0.48, LEAF, [1, 0.9, 1]],
+  ];
+  for (const [x, y, z, r, m, sc] of canopy) {
+    add(g, new THREE.DodecahedronGeometry(r, 1), m, [x, y, z], [x * 0.4, z * 0.6, 0], sc);
+  }
+  return g;
+}
+
+/** 18. Miniature carved wooden garden bench. */
+function makeBench() {
+  const g = group();
+  g.name = "Bench";
+  for (const x of [-0.52, 0.52]) {
+    for (const z of [-0.2, 0.2]) {
+      add(g, new THREE.CylinderGeometry(0.04, 0.045, 0.34, 8), WOOD_DARK, [x, 0.17, z]);
+    }
+    add(g, new THREE.BoxGeometry(0.06, 0.36, 0.06), WOOD_DARK, [x, 0.48, -0.22], [-0.14, 0, 0]);
+  }
+  for (const z of [-0.14, 0, 0.14]) {
+    add(g, new THREE.BoxGeometry(1.24, 0.045, 0.11), WOOD_LIGHT, [0, 0.35, z]);
+  }
+  for (const y of [0.5, 0.64]) {
+    add(g, new THREE.BoxGeometry(1.22, 0.085, 0.045), WOOD, [0, y, -0.23], [-0.14, 0, 0]);
+  }
+  return g;
+}
+
+/** 19. Tiny sage-ceramic garden watering can with brass rose spout. */
+function makeWateringCan() {
+  const g = group();
+  g.name = "WateringCan";
+  add(g, new THREE.CylinderGeometry(0.19, 0.22, 0.34, 16), SAGE_DEEP, [0, 0.17, 0]);
+  add(g, new THREE.TorusGeometry(0.18, 0.025, 8, 20), SAGE, [0, 0.34, 0], [-Math.PI / 2, 0, 0]);
+  // Spout + brass sprinkler rose
+  add(g, new THREE.CylinderGeometry(0.025, 0.045, 0.36, 8), SAGE, [0.24, 0.24, 0], [0, 0, -0.82]);
+  add(g, new THREE.CylinderGeometry(0.055, 0.025, 0.06, 10), BRASS_LIGHT, [0.39, 0.36, 0], [0, 0, -0.82]);
+  // Arched handle
+  add(g, new THREE.TorusGeometry(0.15, 0.024, 8, 18, Math.PI * 1.2), SAGE_DEEP, [-0.14, 0.34, 0], [0, 0, 0.85]);
+  return g;
+}
+
+/** 20. Articulated garden butterfly with leftWing / rightWing pivots. */
+function makeButterfly() {
+  const g = group();
+  g.name = "Butterfly";
+  add(g, new THREE.CapsuleGeometry(0.018, 0.14, 4, 8), WIRE, [0, 0, 0], [Math.PI / 2, 0, 0]);
+
+  const wingShape = new THREE.Shape();
+  wingShape.moveTo(0, 0);
+  wingShape.quadraticCurveTo(0.16, 0.18, 0.24, 0.08);
+  wingShape.quadraticCurveTo(0.24, -0.02, 0.13, -0.05);
+  wingShape.quadraticCurveTo(0.18, -0.14, 0.08, -0.16);
+  wingShape.quadraticCurveTo(0.02, -0.12, 0, -0.02);
+
+  const wingGeo = extrudeFlat(wingShape, 0.008, 0, 6, 1);
+
+  const leftWing = pivot("leftWing", -0.015, 0, 0);
+  const lwMesh = new THREE.Mesh(wingGeo, BUTTERFLY_CREAM);
+  lwMesh.scale.set(-1, 1, 1);
+  leftWing.add(lwMesh);
+  add(leftWing, new THREE.SphereGeometry(0.028, 6, 6), BUTTERFLY_CORAL, [-0.13, 0.01, -0.05], [0, 0, 0], [1, 0.3, 1]);
+  g.add(leftWing);
+
+  const rightWing = pivot("rightWing", 0.015, 0, 0);
+  const rwMesh = new THREE.Mesh(wingGeo, BUTTERFLY_CREAM);
+  rightWing.add(rwMesh);
+  add(rightWing, new THREE.SphereGeometry(0.028, 6, 6), BUTTERFLY_CORAL, [0.13, 0.01, -0.05], [0, 0, 0], [1, 0.3, 1]);
+  g.add(rightWing);
+
   return g;
 }
 
@@ -465,7 +785,8 @@ const models = {
   "cell-pad.glb": makeCellPad(),
   "mark-x.glb": makeMarkX(),
   "mark-o.glb": makeMarkO(),
-  "figurine.glb": makeFigurine(),
+  "figurine-x.glb": makeFigurineX(),
+  "figurine-o.glb": makeFigurineO(),
   "plant.glb": makePlant(),
   "succulent.glb": makeSucculent(),
   "bush.glb": makeBush(),
@@ -474,10 +795,17 @@ const models = {
   "stone.glb": makeStone(),
   "flower.glb": makeFlower(),
   "sparkle.glb": makeSparkle(),
+  "flagstone.glb": makeFlagstone(),
+  "lantern.glb": makeLantern(),
+  "trellis.glb": makeTrellis(),
+  "tree.glb": makeTree(),
+  "bench.glb": makeBench(),
+  "watering-can.glb": makeWateringCan(),
+  "butterfly.glb": makeButterfly(),
 };
 
 await mkdir(OUT, { recursive: true });
-for (const old of ["socket.glb", "coin-sol.glb", "coin-tide.glb", "score-capsule.glb"]) {
+for (const old of ["socket.glb", "coin-sol.glb", "coin-tide.glb", "score-capsule.glb", "figurine.glb"]) {
   await unlink(resolve(OUT, old)).catch(() => undefined);
 }
 
