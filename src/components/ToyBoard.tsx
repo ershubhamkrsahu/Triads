@@ -11,7 +11,7 @@ import {
   type Phase,
   type Player,
 } from "@/lib/game";
-import { FigurineAnimator } from "@/lib/figurine-animator";
+import { FigurineAnimator, type MicroEmoteKind } from "@/lib/figurine-animator";
 import {
   GROUND_Y,
   MARK_Y,
@@ -21,6 +21,7 @@ import {
   VIEW_SIZE,
   cellWorldPosition,
 } from "@/lib/scene-config";
+import { useAudio } from "@/providers/AudioProvider";
 
 export interface BoardViewProps {
   board: Board;
@@ -40,6 +41,7 @@ export interface BoardViewProps {
   restartSignal: number;
   canInteract: boolean;
   viewAngle: number;
+  resetViewSignal?: number;
   /** "menu" gives a full-bleed cinematic orbit; "play" starts with a 700ms camera push-in. */
   variant?: "play" | "menu";
   onCellClick: (cell: Cell) => void;
@@ -47,20 +49,28 @@ export interface BoardViewProps {
   onViewAngleChange: (angle: number) => void;
   /** Fired when a figurine is poked (raycast click), with its side. */
   onFigurinePoke?: (player: Player) => void;
+  /** Fired when the user drags to rotate the board. */
+  onBoardDrag?: () => void;
+  /** Fired for contextual gameplay Foley (hop landing, threat alert, threat blocked). */
+  onGameChime?: (kind: "hop" | "threat" | "blocked") => void;
   /** True while the pointer rests on the Rematch / Play again button. */
   rematchHover?: boolean;
 }
 
 type MarkEntry = {
   group: THREE.Group;
+  shadow: THREE.Mesh;
   player: Player;
   spawnAt: number;
   fromCell: Cell | null;
   landed: boolean;
   lift: number;
+  curX: number;
+  curY: number;
+  curZ: number;
 };
 
-type LeavingMark = { group: THREE.Group; leaveAt: number };
+type LeavingMark = { group: THREE.Group; shadow: THREE.Mesh; leaveAt: number };
 
 type Particle = {
   mesh: THREE.Mesh;
@@ -93,6 +103,7 @@ type ScoreFigurine = {
   group: THREE.Group;
   sprite: THREE.Sprite;
   texture: THREE.CanvasTexture;
+  emoteSprite: THREE.Sprite;
   shown: number;
   displayed: number;
   phase: number;
@@ -104,14 +115,18 @@ type ScoreFigurine = {
   body: THREE.Group | null;
   leftArm: THREE.Group | null;
   rightArm: THREE.Group | null;
+  leftFoot: THREE.Group | null;
+  rightFoot: THREE.Group | null;
   face: THREE.Group | null;
   eyeLeft: THREE.Group | null;
   eyeRight: THREE.Group | null;
   topper: THREE.Group | null;
+  emoteAnchor: THREE.Group | null;
   sibling: ScoreFigurine | null;
   wasThreatened: boolean;
   wasSelected: boolean;
   wasRematchHover: boolean;
+  lastEmoteKind: MicroEmoteKind | null;
 };
 
 type InstancedSway = {
@@ -133,7 +148,41 @@ type FairyProp = {
   phase: number;
 };
 
-type PropKind = "plant" | "succulent" | "bush" | "flower" | "stone" | "fence" | "fairy";
+type LanternGlow = {
+  sprite: THREE.Sprite;
+  phase: number;
+};
+
+type ButterflyActor = {
+  group: THREE.Group;
+  leftWing: THREE.Group | null;
+  rightWing: THREE.Group | null;
+  centerX: number;
+  centerZ: number;
+  radiusX: number;
+  radiusZ: number;
+  baseY: number;
+  speed: number;
+  phase: number;
+  posX: number;
+  posY: number;
+  posZ: number;
+};
+
+type PropKind =
+  | "plant"
+  | "succulent"
+  | "bush"
+  | "flower"
+  | "stone"
+  | "fence"
+  | "fairy"
+  | "flagstone"
+  | "lantern"
+  | "trellis"
+  | "tree"
+  | "bench"
+  | "watering-can";
 
 type PropEntry = {
   kind: PropKind;
@@ -154,25 +203,23 @@ type DriftSeed = {
 };
 
 const ELEVATION = (60 * Math.PI) / 180;
-const SCENIC_ELEVATION = (50 * Math.PI) / 180;
+const SCENIC_ELEVATION = (49 * Math.PI) / 180;
 const SCENIC_AZIMUTH_OFFSET = -0.55;
-const SCENIC_ZOOM = 0.86;
+const SCENIC_ZOOM = 0.85;
 const BASE_AZIMUTH = Math.PI / 4;
 const CAMERA_DISTANCE = 30;
 const CAMERA_TARGET = new THREE.Vector3(0, -0.2, 0);
 const HALF_PI = Math.PI / 2;
 const ROT_U = Math.PI / 4;
-const POLLEN_COUNT = 26;
-const PETAL_COUNT = 14;
-const CONFETTI_COUNT = 42;
+const POLLEN_COUNT = 34;
+const PETAL_COUNT = 16;
+const CONFETTI_COUNT = 44;
 
-/** Ground-plane screen coordinates (u = right, v = away from camera) → world x/z. */
 function groundToWorld(u: number, v: number): [number, number] {
   const k = Math.SQRT1_2;
   return [(u - v) * k, (-u - v) * k];
 }
 
-/** Deterministic pseudo-random sequence so ambient layout stays stable. */
 function makeRandom(seed: number) {
   let state = seed % 2147483647;
   if (state <= 0) state += 2147483646;
@@ -182,83 +229,143 @@ function makeRandom(seed: number) {
   };
 }
 
-/** Curated garden layout in default-view ground coordinates. */
+/**
+ * 3-ring miniature garden layout in default-view ground coordinates:
+ * Ring 1: Courtyard stepping flagstones, mossy border pebbles, lanterns
+ * Ring 2: Botanical pots, multi-cluster shrubs, wildflowers, trellises, bench, watering can, fairy lights
+ * Ring 3: Perimeter lattice fencing, outer hedgerow & dappled framing trees
+ */
 const PROP_LAYOUT: PropEntry[] = [
-  // Low wooden fences framing the back of the garden
-  { kind: "fence", u: -4.35, v: 4.78, rot: 0.05 },
-  { kind: "fence", u: -2.16, v: 5.02, rot: 0.02 },
-  { kind: "fence", u: 2.16, v: 5.02, rot: -0.02 },
-  { kind: "fence", u: 4.35, v: 4.78, rot: -0.05 },
-  { kind: "fence", u: -4.7, v: -4.3, rot: 0.85, s: 0.92 },
-  { kind: "fence", u: 4.7, v: -4.3, rot: -0.85, s: 0.92 },
-  // Fairy light strings
-  { kind: "fairy", u: 0, v: 4.42, rot: 0, s: 1.05 },
-  { kind: "fairy", u: -4.3, v: 3.75, rot: -0.5, s: 0.82 },
-  { kind: "fairy", u: 4.3, v: 3.75, rot: 0.5, s: 0.82 },
+  // --- Ring 1: Inner courtyard stepping paths, pebbles & brass lanterns ----
+  { kind: "flagstone", u: 0.15, v: -5.55, s: 1.05, rot: 0.2 },
+  { kind: "flagstone", u: -0.35, v: -6.45, s: 0.96, rot: -0.4 },
+  { kind: "flagstone", u: 0.2, v: -7.45, s: 1.0, rot: 0.35 },
+  { kind: "flagstone", u: 5.55, v: 0.15, s: 1.02, rot: 1.1 },
+  { kind: "flagstone", u: 6.5, v: -0.25, s: 0.95, rot: 0.6 },
+  { kind: "flagstone", u: -5.55, v: 0.15, s: 0.98, rot: -0.9 },
+  { kind: "flagstone", u: -6.45, v: -0.2, s: 0.92, rot: -0.35 },
+  // Mossy stones tucked up against the walnut plinth & patio border
+  { kind: "stone", u: -2.45, v: -2.55, s: 0.72, rot: 0.4 },
+  { kind: "stone", u: 2.55, v: 2.45, s: 0.72, rot: 1.7 },
+  { kind: "stone", u: 2.75, v: 3.98, s: 0.92 },
+  { kind: "stone", u: -2.75, v: -3.98, s: 0.92 },
+  { kind: "stone", u: 4.95, v: 1.15, s: 0.88 },
+  { kind: "stone", u: -4.95, v: -1.15, s: 0.88 },
+  { kind: "stone", u: -1.45, v: 4.55, s: 0.78 },
+  { kind: "stone", u: 1.45, v: -4.55, s: 0.78 },
+  { kind: "stone", u: 2.35, v: 5.55, s: 0.98 },
+  { kind: "stone", u: -2.35, v: -5.55, s: 0.98 },
+  { kind: "stone", u: 5.75, v: 3.1, s: 1.0 },
+  { kind: "stone", u: -5.75, v: -3.1, s: 1.0 },
+  // 4 Miniature courtyard lanterns with warm point-glow halos
+  { kind: "lantern", u: -3.72, v: -2.15, s: 1.1, rot: 0.3 },
+  { kind: "lantern", u: 3.72, v: 2.15, s: 1.1, rot: -0.3 },
+  { kind: "lantern", u: -2.15, v: 3.75, s: 1.05, rot: 0.6 },
+  { kind: "lantern", u: 2.15, v: -3.75, s: 1.05, rot: -0.5 },
 
-  // Potted succulents
-  { kind: "succulent", u: 3.3, v: 3.3, s: 1.22 },
-  { kind: "succulent", u: -3.3, v: -3.3, s: 1.22 },
-  { kind: "succulent", u: -5.35, v: 2.95, s: 0.88 },
-  { kind: "succulent", u: 5.35, v: 2.95, s: 0.88 },
+  // --- Ring 2: Mid courtyard botanicals, trellises, bench, watering can & fairy lights ---
+  { kind: "fairy", u: 0, v: 5.05, rot: 0, s: 1.06 },
+  { kind: "fairy", u: -5.6, v: 4.2, rot: -0.65, s: 0.84 },
+  { kind: "fairy", u: 5.6, v: 4.2, rot: 0.65, s: 0.84 },
+  { kind: "trellis", u: -4.65, v: 2.55, rot: 0.52, s: 0.95 },
+  { kind: "trellis", u: 4.65, v: 2.55, rot: -0.52, s: 0.95 },
+  { kind: "trellis", u: -4.6, v: -2.75, rot: 1.15, s: 0.92 },
+  // Storytelling garden props
+  { kind: "bench", u: -0.95, v: 4.55, rot: 0.06, s: 0.92 },
+  { kind: "watering-can", u: 3.55, v: -2.1, rot: -0.65, s: 1.02 },
+  // Fluted terracotta succulents
+  { kind: "succulent", u: 3.35, v: 3.3, s: 1.18 },
+  { kind: "succulent", u: -3.35, v: -3.3, s: 1.18 },
+  { kind: "succulent", u: -5.3, v: 2.95, s: 0.92 },
+  { kind: "succulent", u: 5.3, v: 2.95, s: 0.92 },
+  { kind: "succulent", u: 1.95, v: 4.18, s: 0.86 },
   // Leafy potted plants
-  { kind: "plant", u: -4.3, v: 1.3, s: 1.04 },
-  { kind: "plant", u: 4.3, v: -1.3, s: 1.04 },
-  { kind: "plant", u: -5.6, v: 0.3, s: 1.22 },
-  { kind: "plant", u: 5.6, v: -0.3, s: 1.22 },
+  { kind: "plant", u: -4.3, v: 1.3, s: 1.05 },
+  { kind: "plant", u: 4.3, v: -1.3, s: 1.05 },
+  { kind: "plant", u: -5.55, v: 0.4, s: 1.2 },
+  { kind: "plant", u: 5.55, v: -0.4, s: 1.2 },
   { kind: "plant", u: 5.95, v: 1.55, s: 1.12 },
   { kind: "plant", u: -5.95, v: -1.55, s: 1.12 },
-  // Rounded bushes
-  { kind: "bush", u: -4.95, v: 3.55, s: 0.92 },
-  { kind: "bush", u: 4.95, v: 3.55, s: 0.92 },
-  { kind: "bush", u: -4.95, v: -3.55, s: 0.92 },
-  { kind: "bush", u: 4.95, v: -3.55, s: 0.92 },
-  { kind: "bush", u: -3.75, v: 4.55, s: 0.78 },
-  { kind: "bush", u: 3.75, v: 4.55, s: 0.78 },
+  { kind: "plant", u: -2.6, v: -4.35, s: 0.96 },
+  { kind: "plant", u: 2.6, v: 4.35, s: 0.96 },
+  // Multi-cluster hydrangea / boxwood shrubs
+  { kind: "bush", u: -4.95, v: 3.55, s: 0.94 },
+  { kind: "bush", u: 4.95, v: 3.55, s: 0.94 },
+  { kind: "bush", u: -4.95, v: -3.55, s: 0.94 },
+  { kind: "bush", u: 4.95, v: -3.55, s: 0.94 },
+  { kind: "bush", u: -3.75, v: 4.55, s: 0.82 },
+  { kind: "bush", u: 3.75, v: 4.55, s: 0.82 },
   { kind: "bush", u: -6.35, v: 2.5, s: 1.12 },
   { kind: "bush", u: 6.35, v: 2.5, s: 1.12 },
   { kind: "bush", u: -6.35, v: -2.5, s: 1.12 },
   { kind: "bush", u: 6.35, v: -2.5, s: 1.12 },
-  { kind: "bush", u: -1.9, v: 6.0, s: 1.05 },
-  { kind: "bush", u: 1.9, v: 6.0, s: 1.05 },
-  // Tiny pink flowers
-  { kind: "flower", u: -4.1, v: 4.2, s: 1.0 },
-  { kind: "flower", u: -4.35, v: 2.15, s: 0.95 },
-  { kind: "flower", u: -2.1, v: 4.4, s: 0.9 },
-  { kind: "flower", u: -1.9, v: 3.86, s: 0.8 },
-  { kind: "flower", u: 4.1, v: 4.2, s: 1.0 },
-  { kind: "flower", u: 4.35, v: 2.15, s: 0.95 },
-  { kind: "flower", u: 2.1, v: 4.4, s: 0.9 },
-  { kind: "flower", u: 1.9, v: 3.86, s: 0.8 },
-  { kind: "flower", u: -4.1, v: -4.2, s: 1.0 },
-  { kind: "flower", u: -4.35, v: -2.15, s: 0.95 },
-  { kind: "flower", u: -2.1, v: -4.4, s: 0.9 },
-  { kind: "flower", u: -2.25, v: -3.85, s: 0.8 },
-  { kind: "flower", u: 4.1, v: -4.2, s: 1.0 },
-  { kind: "flower", u: 4.35, v: -2.15, s: 0.95 },
-  { kind: "flower", u: 2.1, v: -4.4, s: 0.9 },
-  { kind: "flower", u: 2.25, v: -3.85, s: 0.8 },
-  { kind: "flower", u: -1.0, v: 4.88, s: 0.85 },
-  { kind: "flower", u: 1.0, v: 4.88, s: 0.85 },
+  { kind: "bush", u: -1.9, v: 5.95, s: 1.05 },
+  { kind: "bush", u: 1.9, v: 5.95, s: 1.05 },
+  { kind: "bush", u: -3.6, v: -5.4, s: 0.98 },
+  { kind: "bush", u: 3.6, v: -5.4, s: 0.98 },
+  // Wildflower clusters (cosmos, daisies, lavender)
+  { kind: "flower", u: -4.1, v: 4.2, s: 1.02 },
+  { kind: "flower", u: -4.35, v: 2.15, s: 0.96 },
+  { kind: "flower", u: -2.1, v: 4.4, s: 0.92 },
+  { kind: "flower", u: -1.9, v: 3.86, s: 0.84 },
+  { kind: "flower", u: 4.1, v: 4.2, s: 1.02 },
+  { kind: "flower", u: 4.35, v: 2.15, s: 0.96 },
+  { kind: "flower", u: 2.1, v: 4.4, s: 0.92 },
+  { kind: "flower", u: 1.9, v: 3.86, s: 0.84 },
+  { kind: "flower", u: -4.1, v: -4.2, s: 1.02 },
+  { kind: "flower", u: -4.35, v: -2.15, s: 0.96 },
+  { kind: "flower", u: -2.1, v: -4.4, s: 0.92 },
+  { kind: "flower", u: -2.25, v: -3.85, s: 0.84 },
+  { kind: "flower", u: 4.1, v: -4.2, s: 1.02 },
+  { kind: "flower", u: 4.35, v: -2.15, s: 0.96 },
+  { kind: "flower", u: 2.1, v: -4.4, s: 0.92 },
+  { kind: "flower", u: 2.25, v: -3.85, s: 0.84 },
+  { kind: "flower", u: -1.0, v: 4.88, s: 0.88 },
+  { kind: "flower", u: 1.0, v: 4.88, s: 0.88 },
   { kind: "flower", u: -5.65, v: 2.5, s: 1.0 },
   { kind: "flower", u: 5.65, v: -2.5, s: 1.0 },
-  { kind: "flower", u: -5.65, v: -1.2, s: 0.95 },
-  { kind: "flower", u: 5.65, v: 1.2, s: 0.95 },
-  { kind: "flower", u: -2.75, v: 5.72, s: 1.0 },
-  { kind: "flower", u: 2.75, v: 5.72, s: 1.0 },
-  { kind: "flower", u: -5.4, v: -4.1, s: 0.95 },
-  { kind: "flower", u: 5.4, v: -4.1, s: 0.95 },
-  // Smooth garden stones
-  { kind: "stone", u: 2.75, v: 3.98, s: 0.9 },
-  { kind: "stone", u: -2.75, v: -3.98, s: 0.9 },
-  { kind: "stone", u: 5.2, v: 0.6, s: 0.9 },
-  { kind: "stone", u: -5.2, v: -0.6, s: 0.9 },
-  { kind: "stone", u: -1.45, v: 4.52, s: 0.78 },
-  { kind: "stone", u: 1.45, v: -4.52, s: 0.78 },
-  { kind: "stone", u: 2.3, v: 5.65, s: 1.0 },
-  { kind: "stone", u: -2.3, v: -5.65, s: 1.0 },
-  { kind: "stone", u: 5.75, v: 3.1, s: 1.0 },
-  { kind: "stone", u: -5.75, v: -3.1, s: 1.0 },
+  { kind: "flower", u: -5.65, v: -1.2, s: 0.96 },
+  { kind: "flower", u: 5.65, v: 1.2, s: 0.96 },
+  { kind: "flower", u: -2.75, v: 5.72, s: 1.02 },
+  { kind: "flower", u: 2.75, v: 5.72, s: 1.02 },
+  { kind: "flower", u: -5.4, v: -4.1, s: 0.96 },
+  { kind: "flower", u: 5.4, v: -4.1, s: 0.96 },
+  { kind: "flower", u: -0.95, v: -5.2, s: 0.9 },
+  { kind: "flower", u: 0.95, v: -5.2, s: 0.9 },
+
+  // --- Ring 3: Perimeter wooden fencing, outer hedges & dappled trees ------
+  { kind: "fence", u: -4.35, v: 4.85, rot: 0.08 },
+  { kind: "fence", u: -2.16, v: 5.1, rot: 0.03 },
+  { kind: "fence", u: 2.16, v: 5.1, rot: -0.03 },
+  { kind: "fence", u: 4.35, v: 4.85, rot: -0.08 },
+  { kind: "fence", u: -4.75, v: -4.35, rot: 0.82, s: 0.94 },
+  { kind: "fence", u: 4.75, v: -4.35, rot: -0.82, s: 0.94 },
+  { kind: "fence", u: -6.5, v: -1.9, rot: 1.52, s: 0.92 },
+  { kind: "fence", u: 6.5, v: -1.9, rot: -1.52, s: 0.92 },
+  { kind: "fence", u: -6.5, v: 1.9, rot: 1.62, s: 0.92 },
+  { kind: "fence", u: 6.5, v: 1.9, rot: -1.62, s: 0.92 },
+  { kind: "fence", u: -2.35, v: -6.35, rot: 0.08, s: 0.94 },
+  { kind: "fence", u: 2.35, v: -6.35, rot: -0.08, s: 0.94 },
+  // Outer perimeter shrubs
+  { kind: "bush", u: -7.9, v: 4.9, s: 1.32 },
+  { kind: "bush", u: 7.9, v: 4.9, s: 1.28 },
+  { kind: "bush", u: -7.8, v: -5.1, s: 1.26 },
+  { kind: "bush", u: 7.8, v: -5.1, s: 1.3 },
+  { kind: "bush", u: 0, v: 8.6, s: 1.35 },
+  { kind: "bush", u: -8.6, v: 0.4, s: 1.25 },
+  { kind: "bush", u: 8.6, v: -0.4, s: 1.25 },
+  { kind: "bush", u: 0, v: -8.6, s: 1.28 },
+  // Stylized dappled garden trees framing 360° horizon
+  { kind: "tree", u: -7.6, v: 8.4, s: 1.38, rot: 0.4 },
+  { kind: "tree", u: 7.6, v: 8.2, s: 1.42, rot: -0.7 },
+  { kind: "tree", u: -10.8, v: 2.2, s: 1.32, rot: 1.2 },
+  { kind: "tree", u: 10.6, v: 2.6, s: 1.36, rot: 2.1 },
+  { kind: "tree", u: -10.4, v: -4.2, s: 1.28, rot: 0.8 },
+  { kind: "tree", u: 10.4, v: -4.4, s: 1.34, rot: -1.3 },
+  { kind: "tree", u: -6.8, v: -9.2, s: 1.3, rot: 2.4 },
+  { kind: "tree", u: 6.8, v: -9.2, s: 1.35, rot: -0.5 },
+  { kind: "tree", u: -2.8, v: 10.6, s: 1.45, rot: 1.8 },
+  { kind: "tree", u: 3.1, v: 10.4, s: 1.28, rot: 0.2 },
 ];
 
 function cloneModel(template: THREE.Object3D): THREE.Group {
@@ -279,10 +386,10 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
         if (mat.name === "blue") {
           const physical = new THREE.MeshPhysicalMaterial({
             color: new THREE.Color(PALETTE.blue),
-            roughness: 0.1,
-            metalness: 0.08,
-            clearcoat: 1,
-            clearcoatRoughness: 0.06,
+            roughness: 0.12,
+            metalness: 0.06,
+            clearcoat: 0.9,
+            clearcoatRoughness: 0.12,
           });
           physical.userData.baseOpacity = physical.opacity;
           physical.userData.baseColor = physical.color.clone();
@@ -291,11 +398,11 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
         } else if (mat.name === "pink") {
           const physical = new THREE.MeshPhysicalMaterial({
             color: new THREE.Color(PALETTE.pink),
-            roughness: 0.32,
-            metalness: 0,
-            clearcoat: 0.55,
-            clearcoatRoughness: 0.28,
-            sheen: 0.6,
+            roughness: 0.18,
+            metalness: 0.02,
+            clearcoat: 0.85,
+            clearcoatRoughness: 0.14,
+            sheen: 0.45,
             sheenRoughness: 0.5,
             sheenColor: new THREE.Color(0xffc0cf),
           });
@@ -304,27 +411,42 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
           physical.userData.baseEmissiveIntensity = 0;
           cached = physical;
         } else if (mat instanceof THREE.MeshStandardMaterial) {
-          // Procedural PBR grain for the ceramic board and walnut timber.
-          const standard = cached as THREE.MeshStandardMaterial;
           const surfaces = getSurfaceTextures();
-          if (surfaces && (mat.name === "ivory" || mat.name === "ivory-shade" || mat.name === "pad")) {
-            standard.map = surfaces.ivory;
-            standard.roughnessMap = surfaces.ivory;
-            standard.bumpMap = surfaces.ivory;
-            standard.bumpScale = 0.015;
-            standard.needsUpdate = true;
-          } else if (surfaces && (mat.name === "wood" || mat.name === "wood-dark" || mat.name === "wood-light")) {
+          if (
+            surfaces &&
+            (mat.name === "ivory" ||
+              mat.name === "ivory-shade" ||
+              mat.name === "ivory-ao" ||
+              mat.name === "pad")
+          ) {
+            const ceramic = new THREE.MeshPhysicalMaterial({
+              color: mat.color.clone(),
+              roughness: mat.roughness,
+              metalness: 0,
+              clearcoat: 0.36,
+              clearcoatRoughness: 0.28,
+              map: surfaces.ivory,
+              roughnessMap: surfaces.ivory,
+              bumpMap: surfaces.ivory,
+              bumpScale: 0.014,
+            });
+            ceramic.userData.baseOpacity = ceramic.opacity;
+            ceramic.userData.baseColor = ceramic.color.clone();
+            ceramic.userData.baseEmissiveIntensity = 0;
+            cached = ceramic;
+          } else if (
+            surfaces &&
+            (mat.name === "wood" || mat.name === "wood-dark" || mat.name === "wood-light")
+          ) {
+            const standard = cached as THREE.MeshStandardMaterial;
             standard.map = surfaces.wood;
             standard.bumpMap = surfaces.wood;
-            standard.bumpScale = 0.02;
+            standard.bumpScale = 0.022;
             standard.needsUpdate = true;
-          }
-          if (mat.name === "brass") {
+          } else if (mat.name === "brass" || mat.name === "brass-light") {
+            const standard = cached as THREE.MeshStandardMaterial;
             standard.metalness = 0.85;
-            standard.roughness = 0.25;
-          } else if (mat.name === "brass-light") {
-            standard.metalness = 0.8;
-            standard.roughness = 0.22;
+            standard.roughness = 0.24;
           }
         }
         cache.set(mat, cached);
@@ -376,6 +498,12 @@ function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
 
+function easeOutBack(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
 function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -384,22 +512,19 @@ function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, 256, 256);
     ctx.save();
-    ctx.shadowColor = "rgba(58, 40, 28, 0.24)";
+    ctx.shadowColor = "rgba(58, 40, 28, 0.25)";
     ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 10;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = "#FFFDF7";
     ctx.beginPath();
     ctx.arc(128, 122, 94, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = "#FFFDF7";
     ctx.beginPath();
     ctx.arc(128, 122, 94, 0, Math.PI * 2);
     ctx.fill();
-    const grad = ctx.createLinearGradient(0, 40, 0, 210);
-    grad.addColorStop(0, accent);
-    grad.addColorStop(1, accent);
-    ctx.fillStyle = grad;
+    ctx.fillStyle = accent;
     ctx.beginPath();
     ctx.arc(128, 122, 82, 0, Math.PI * 2);
     ctx.fill();
@@ -407,11 +532,11 @@ function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
     ctx.beginPath();
     ctx.ellipse(112, 86, 52, 28, -0.35, 0, Math.PI * 2);
     ctx.fill();
-    ctx.font = "700 116px Fredoka, sans-serif";
+    ctx.font = '700 112px "Fraunces", Georgia, serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#ffffff";
-    ctx.fillText(String(value), 128, 132);
+    ctx.fillText(String(value), 128, 129);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -419,7 +544,71 @@ function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
   return texture;
 }
 
-/** Seeded canvas texture helper: warm stoneware speckle for ivory ceramic. */
+const EMOTE_GLYPH: Record<MicroEmoteKind, { text: string; bg: string; fg: string }> = {
+  alert: { text: "!", bg: "#FFF2D6", fg: "#D96A27" },
+  note: { text: "♪", bg: "#E7F4EB", fg: "#3F7854" },
+  zzz: { text: "zzZ", bg: "#F4EFE6", fg: "#6B452E" },
+  sparkle: { text: "✦", bg: "#FFF6D8", fg: "#D18D1A" },
+  heart: { text: "♥", bg: "#FFE8EE", fg: "#E24E6B" },
+  star: { text: "★", bg: "#FFF2CC", fg: "#C68312" },
+};
+
+function makeEmoteTexture(kind: MicroEmoteKind): THREE.CanvasTexture {
+  const spec = EMOTE_GLYPH[kind];
+  const canvas = document.createElement("canvas");
+  canvas.width = 160;
+  canvas.height = 160;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.clearRect(0, 0, 160, 160);
+    ctx.save();
+    ctx.shadowColor = "rgba(58, 40, 28, 0.22)";
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = "#FFFDF8";
+    ctx.beginPath();
+    ctx.arc(80, 74, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = spec.bg;
+    ctx.beginPath();
+    ctx.arc(80, 74, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(92, 64, 51, 0.16)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.font =
+      kind === "zzz"
+        ? '700 42px "Plus Jakarta Sans", sans-serif'
+        : '700 58px "Fraunces", Georgia, serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = spec.fg;
+    ctx.fillText(spec.text, 80, 76);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+    grad.addColorStop(0, "rgba(42, 28, 18, 0.44)");
+    grad.addColorStop(0.55, "rgba(42, 28, 18, 0.18)");
+    grad.addColorStop(1, "rgba(42, 28, 18, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makeIvoryTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -429,9 +618,10 @@ function makeIvoryTexture(): THREE.CanvasTexture {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, 256, 256);
     const rand = makeRandom(9182);
-    for (let i = 0; i < 1100; i++) {
-      const a = 0.03 + rand() * 0.09;
-      ctx.fillStyle = rand() > 0.5 ? `rgba(166, 134, 92, ${a})` : `rgba(255, 252, 244, ${a + 0.04})`;
+    for (let i = 0; i < 1200; i++) {
+      const a = 0.03 + rand() * 0.085;
+      ctx.fillStyle =
+        rand() > 0.5 ? `rgba(166, 134, 92, ${a})` : `rgba(255, 252, 244, ${a + 0.04})`;
       ctx.beginPath();
       ctx.arc(rand() * 256, rand() * 256, 0.6 + rand() * 1.8, 0, Math.PI * 2);
       ctx.fill();
@@ -446,7 +636,6 @@ function makeIvoryTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-/** Warm walnut grain: near-white base so material colour carries the tone. */
 function makeWoodTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -456,11 +645,13 @@ function makeWoodTexture(): THREE.CanvasTexture {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, 256, 256);
     const rand = makeRandom(4417);
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 48; i++) {
       const y = rand() * 256;
       const amp = 2 + rand() * 5;
       const dark = rand() > 0.42;
-      ctx.strokeStyle = dark ? `rgba(84, 52, 30, ${0.05 + rand() * 0.12})` : `rgba(255, 240, 214, ${0.06 + rand() * 0.1})`;
+      ctx.strokeStyle = dark
+        ? `rgba(84, 52, 30, ${0.06 + rand() * 0.12})`
+        : `rgba(255, 240, 214, ${0.06 + rand() * 0.1})`;
       ctx.lineWidth = 0.8 + rand() * 2.4;
       ctx.beginPath();
       for (let x = 0; x <= 256; x += 16) {
@@ -480,7 +671,6 @@ function makeWoodTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-/** Sunlit lawn: sage-to-olive radial falloff with fine blade speckle. */
 function makeGrassTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -488,17 +678,19 @@ function makeGrassTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext("2d");
   if (ctx) {
     const grad = ctx.createRadialGradient(256, 256, 40, 256, 256, 256);
-    grad.addColorStop(0, "#B9D9A8");
-    grad.addColorStop(0.55, "#A9CE9B");
-    grad.addColorStop(1, "#8DBB82");
+    grad.addColorStop(0, "#B7D8A6");
+    grad.addColorStop(0.55, "#A5CA96");
+    grad.addColorStop(1, "#87B57C");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
     const rand = makeRandom(7311);
-    for (let i = 0; i < 5200; i++) {
+    for (let i = 0; i < 5800; i++) {
       const x = rand() * 512;
       const y = rand() * 512;
-      const light = rand() > 0.52;
-      ctx.strokeStyle = light ? `rgba(214, 240, 190, ${0.12 + rand() * 0.22})` : `rgba(96, 140, 84, ${0.1 + rand() * 0.2})`;
+      const light = rand() > 0.5;
+      ctx.strokeStyle = light
+        ? `rgba(218, 244, 194, ${0.12 + rand() * 0.22})`
+        : `rgba(88, 134, 78, ${0.1 + rand() * 0.2})`;
       ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -512,7 +704,6 @@ function makeGrassTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-/** Flagstone patio: warm-grey bevelled cobbles over mossy gaps. */
 function makeStoneTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -522,11 +713,11 @@ function makeStoneTexture(): THREE.CanvasTexture {
     ctx.fillStyle = "#6B7C54";
     ctx.fillRect(0, 0, 512, 512);
     const rand = makeRandom(2059);
-    const tones = ["#BFB49E", "#B0A487", "#CBC1AB", "#A99C82", "#BCAF97", "#BEB296"];
-    for (let i = 0; i < 150; i++) {
+    const tones = ["#C2B7A1", "#B0A487", "#CEC4AE", "#A99C82", "#BCAF97", "#BEB296"];
+    for (let i = 0; i < 165; i++) {
       const x = rand() * 512;
       const y = rand() * 512;
-      const rx = 26 + rand() * 30;
+      const rx = 25 + rand() * 30;
       const ry = rx * (0.62 + rand() * 0.3);
       const rot = rand() * Math.PI;
       ctx.save();
@@ -536,13 +727,13 @@ function makeStoneTexture(): THREE.CanvasTexture {
       ctx.beginPath();
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "rgba(255, 252, 240, 0.18)";
+      ctx.fillStyle = "rgba(255, 252, 240, 0.2)";
       ctx.beginPath();
       ctx.ellipse(-rx * 0.22, -ry * 0.34, rx * 0.52, ry * 0.4, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
-    for (let i = 0; i < 700; i++) {
+    for (let i = 0; i < 760; i++) {
       ctx.fillStyle = `rgba(84, 102, 62, ${0.08 + rand() * 0.16})`;
       ctx.beginPath();
       ctx.arc(rand() * 512, rand() * 512, 1 + rand() * 2.6, 0, Math.PI * 2);
@@ -574,7 +765,7 @@ function makeGlowTexture(): THREE.CanvasTexture {
   if (ctx) {
     const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
     grad.addColorStop(0, "rgba(255, 244, 196, 1)");
-    grad.addColorStop(0.3, "rgba(255, 214, 120, 0.62)");
+    grad.addColorStop(0.32, "rgba(255, 214, 120, 0.58)");
     grad.addColorStop(1, "rgba(255, 190, 80, 0)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 64);
@@ -587,15 +778,34 @@ function makeGlowTexture(): THREE.CanvasTexture {
 export default function ToyBoard(props: BoardViewProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const propsRef = useRef(props);
-  const apiRef = useRef<{ setViewAngle: (angle: number) => void } | null>(null);
+  const apiRef = useRef<{ setViewAngle: (angle: number) => void; resetView: () => void } | null>(null);
   const [loadError, setLoadError] = useState(false);
 
-  const { onCellClick, onHoverCell, onViewAngleChange, onFigurinePoke } = props;
-  const callbacksRef = useRef({ onCellClick, onHoverCell, onViewAngleChange, onFigurinePoke });
+  const { getBeatState } = useAudio();
+  const beatRef = useRef(getBeatState);
+
+  const { onCellClick, onHoverCell, onViewAngleChange, onFigurinePoke, onBoardDrag, onGameChime } =
+    props;
+  const callbacksRef = useRef({
+    onCellClick,
+    onHoverCell,
+    onViewAngleChange,
+    onFigurinePoke,
+    onBoardDrag,
+    onGameChime,
+  });
 
   useEffect(() => {
     propsRef.current = props;
-    callbacksRef.current = { onCellClick, onHoverCell, onViewAngleChange, onFigurinePoke };
+    beatRef.current = getBeatState;
+    callbacksRef.current = {
+      onCellClick,
+      onHoverCell,
+      onViewAngleChange,
+      onFigurinePoke,
+      onBoardDrag,
+      onGameChime,
+    };
   });
 
   useEffect(() => {
@@ -610,7 +820,7 @@ export default function ToyBoard(props: BoardViewProps) {
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 120);
+    const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 130);
     const scenicStart = BASE_AZIMUTH + SCENIC_AZIMUTH_OFFSET;
     let targetAzimuth = isMenu ? scenicStart : BASE_AZIMUTH + propsRef.current.viewAngle * HALF_PI;
     let azimuth = scenicStart;
@@ -631,7 +841,6 @@ export default function ToyBoard(props: BoardViewProps) {
       window.matchMedia("(pointer: coarse)").matches;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compactDevice ? 1.5 : 2));
     renderer.shadowMap.enabled = true;
-    // PCFSoftShadowMap was removed in three r188; PCF + radius is the soft path.
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -640,18 +849,17 @@ export default function ToyBoard(props: BoardViewProps) {
     renderer.domElement.setAttribute("aria-label", "3D garden game board");
     host.appendChild(renderer.domElement);
 
-    // Golden-hour atmosphere: exp² haze matched to a gradient sky dome so
-    // the horizon melts away instead of cutting against a flat field.
-    scene.fog = new THREE.FogExp2(0xeae5c2, 0.011);
-    const skyGeometry = new THREE.SphereGeometry(58, 32, 20);
+    // Golden-hour atmosphere: soft golden-sage fog matched to gradient sky dome
+    scene.fog = new THREE.FogExp2(0xe8e5c3, 0.0115);
+    const skyGeometry = new THREE.SphereGeometry(62, 32, 20);
     const skyMaterial = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0xcfe7ef) },
-        horizonColor: { value: new THREE.Color(0xeae5c2) },
-        groundColor: { value: new THREE.Color(0xb7c99b) },
-        sunColor: { value: new THREE.Color(0xfff0d4) },
+        topColor: { value: new THREE.Color(0xcde6ef) },
+        horizonColor: { value: new THREE.Color(0xe8e5c3) },
+        groundColor: { value: new THREE.Color(0xb4c798) },
+        sunColor: { value: new THREE.Color(0xfff1d4) },
         sunDir: { value: new THREE.Vector3(6.5, 14, 7.5).normalize() },
       },
       vertexShader: `
@@ -674,8 +882,8 @@ export default function ToyBoard(props: BoardViewProps) {
           vec3 col = h > 0.0
             ? mix(horizonColor, topColor, pow(h, 0.65))
             : mix(horizonColor, groundColor, pow(-h, 0.7));
-          float sun = pow(max(dot(dir, sunDir), 0.0), 8.0);
-          col += sunColor * sun * 0.35;
+          float sun = pow(max(dot(dir, sunDir), 0.0), 7.0);
+          col += sunColor * sun * 0.42;
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -686,28 +894,28 @@ export default function ToyBoard(props: BoardViewProps) {
     skyDome.renderOrder = -1;
     scene.add(skyDome);
 
-    // 3-point golden-hour rig: warm key, sky/ground hemisphere, warm rim.
-    scene.add(new THREE.HemisphereLight(0xd6eeff, 0x7d9b62, 0.92));
-    const keyLight = new THREE.DirectionalLight(0xfff0d4, 2.2);
+    // 3-point golden-hour rig: warm key, sky/ground hemisphere, warm rim
+    scene.add(new THREE.HemisphereLight(0xd9efff, 0x7b9b60, 0.94));
+    const keyLight = new THREE.DirectionalLight(0xffefd0, 2.25);
     keyLight.position.set(6.5, 14, 7.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(compactDevice ? 1024 : 2048, compactDevice ? 1024 : 2048);
-    keyLight.shadow.camera.left = -9;
-    keyLight.shadow.camera.right = 9;
-    keyLight.shadow.camera.top = 9;
-    keyLight.shadow.camera.bottom = -9;
+    keyLight.shadow.camera.left = -10.5;
+    keyLight.shadow.camera.right = 10.5;
+    keyLight.shadow.camera.top = 10.5;
+    keyLight.shadow.camera.bottom = -10.5;
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 40;
+    keyLight.shadow.camera.far = 42;
     keyLight.shadow.bias = -0.0004;
     keyLight.shadow.normalBias = 0.03;
     keyLight.shadow.radius = 4;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xd6eeff, 0.5);
+    const fillLight = new THREE.DirectionalLight(0xd6eeff, 0.52);
     fillLight.position.set(-8, 9, -6);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffe3b3, 0.45);
+    const rimLight = new THREE.DirectionalLight(0xffe3b3, 0.48);
     rimLight.position.set(-2, 7, -10);
     scene.add(rimLight);
 
@@ -716,33 +924,42 @@ export default function ToyBoard(props: BoardViewProps) {
     worldRoot.add(boardRoot);
     scene.add(worldRoot);
 
-    // --- Lush miniature lawn ------------------------------------------------
+    // --- Lush miniature lawn & carved stone patio -------------------------
     const grassTexture = makeGrassTexture();
-    const lawnMat = new THREE.MeshStandardMaterial({ map: grassTexture, color: 0xffffff, roughness: 0.95 });
-    const lawn = new THREE.Mesh(new THREE.CylinderGeometry(16, 15.6, 0.5, 72), lawnMat);
+    const lawnMat = new THREE.MeshStandardMaterial({
+      map: grassTexture,
+      color: 0xffffff,
+      roughness: 0.95,
+    });
+    const lawn = new THREE.Mesh(new THREE.CylinderGeometry(20, 19.6, 0.5, 72), lawnMat);
     lawn.position.y = GROUND_Y - 0.25;
     lawn.receiveShadow = true;
     worldRoot.add(lawn);
 
     const lawnRimMat = new THREE.MeshStandardMaterial({ color: PALETTE.grassDeep, roughness: 0.96 });
-    const lawnRim = new THREE.Mesh(new THREE.CylinderGeometry(16.15, 15.75, 0.22, 72), lawnRimMat);
+    const lawnRim = new THREE.Mesh(new THREE.CylinderGeometry(20.2, 19.8, 0.24, 72), lawnRimMat);
     lawnRim.position.y = GROUND_Y - 0.58;
     lawnRim.receiveShadow = true;
     worldRoot.add(lawnRim);
 
     const patchMaterials: THREE.MeshStandardMaterial[] = [];
-    const patchGeometry = new THREE.CircleGeometry(1, 44);
+    const patchGeometry = new THREE.CircleGeometry(1, 40);
     const patches: [number, number, number, number, string][] = [
-      [-9.5, -8.5, 5.6, 3.6, PALETTE.grassLight],
-      [9.0, 4.5, 5.2, 3.4, PALETTE.grassLight],
-      [8.0, -8.0, 4.6, 3.2, PALETTE.grassDeep],
-      [-7.0, 7.5, 4.8, 3.2, PALETTE.grassDeep],
-      [0.5, 10.0, 6.4, 2.8, PALETTE.grassLight],
-      [1.0, -10.5, 6.0, 2.8, PALETTE.grassDeep],
+      [-9.5, -8.5, 6.2, 4.0, PALETTE.grassLight],
+      [9.0, 4.5, 5.8, 3.8, PALETTE.grassLight],
+      [8.0, -8.0, 5.2, 3.5, PALETTE.grassDeep],
+      [-7.0, 7.5, 5.4, 3.6, PALETTE.grassDeep],
+      [0.5, 10.5, 7.2, 3.2, PALETTE.grassLight],
+      [1.0, -10.8, 6.8, 3.2, PALETTE.grassDeep],
     ];
     for (const [u, v, rx, rz, color] of patches) {
       const [x, z] = groundToWorld(u, v);
-      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.95, transparent: true, opacity: 0.85 });
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.95,
+        transparent: true,
+        opacity: 0.85,
+      });
       patchMaterials.push(mat);
       const patch = new THREE.Mesh(patchGeometry, mat);
       patch.rotation.x = -Math.PI / 2;
@@ -752,13 +969,22 @@ export default function ToyBoard(props: BoardViewProps) {
       worldRoot.add(patch);
     }
 
-    // --- Flagstone patio grounding the board in the miniature courtyard ---
+    // Carved stone patio curbing + cobblestone surface
     const patioTexture = makeStoneTexture();
-    const patioSlabMat = new THREE.MeshStandardMaterial({ color: 0xb7ab93, roughness: 0.92 });
-    const patioSlab = new THREE.Mesh(new THREE.CylinderGeometry(5.08, 5.3, 0.11, 56), patioSlabMat);
+    const patioSlabMat = new THREE.MeshStandardMaterial({ color: 0xb7ab93, roughness: 0.9 });
+    const patioSlab = new THREE.Mesh(new THREE.CylinderGeometry(5.12, 5.36, 0.12, 56), patioSlabMat);
     patioSlab.position.y = GROUND_Y + 0.005;
     patioSlab.receiveShadow = true;
     worldRoot.add(patioSlab);
+
+    const patioCurbMat = new THREE.MeshStandardMaterial({ color: 0xd4cbb8, roughness: 0.86 });
+    const patioCurb = new THREE.Mesh(new THREE.TorusGeometry(5.12, 0.11, 8, 56), patioCurbMat);
+    patioCurb.rotation.x = -Math.PI / 2;
+    patioCurb.position.y = GROUND_Y + 0.05;
+    patioCurb.receiveShadow = true;
+    patioCurb.castShadow = true;
+    worldRoot.add(patioCurb);
+
     const patioMat = new THREE.MeshStandardMaterial({
       map: patioTexture,
       bumpMap: patioTexture,
@@ -767,18 +993,34 @@ export default function ToyBoard(props: BoardViewProps) {
     });
     const patio = new THREE.Mesh(new THREE.CircleGeometry(5.06, 56), patioMat);
     patio.rotation.x = -Math.PI / 2;
-    patio.position.y = GROUND_Y + 0.062;
+    patio.position.y = GROUND_Y + 0.064;
     patio.receiveShadow = true;
     worldRoot.add(patio);
 
-    // --- Ambient pollen & petals (low-count instanced drift) ----------------
+    // Subtle volumetric sun-shaft halo sprite in the warm key-light direction
+    const sunHaloTex = makeGlowTexture();
+    const sunHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: sunHaloTex,
+        color: 0xfff3cb,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    sunHalo.position.set(7.5, 5.8, 7.5);
+    sunHalo.scale.set(16, 16, 1);
+    worldRoot.add(sunHalo);
+
+    // --- Ambient pollen & petals (instanced drift) ------------------------
     const ambientRandom = makeRandom(73129);
     const driftDummy = new THREE.Object3D();
     const pollenGeo = new THREE.IcosahedronGeometry(0.055, 0);
     const pollenMat = new THREE.MeshBasicMaterial({
       color: 0xfff0b8,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.84,
       depthWrite: false,
     });
     const pollenMesh = new THREE.InstancedMesh(pollenGeo, pollenMat, POLLEN_COUNT);
@@ -789,8 +1031,8 @@ export default function ToyBoard(props: BoardViewProps) {
     worldRoot.add(pollenMesh);
     const pollenSeeds: DriftSeed[] = Array.from({ length: POLLEN_COUNT }, () => ({
       angle: ambientRandom() * Math.PI * 2,
-      radius: 2.6 + ambientRandom() * 6.2,
-      y: GROUND_Y + 0.9 + ambientRandom() * 3.8,
+      radius: 2.5 + ambientRandom() * 7.2,
+      y: GROUND_Y + 0.8 + ambientRandom() * 3.8,
       phase: ambientRandom() * Math.PI * 2,
       speed: 0.22 + ambientRandom() * 0.34,
       amp: 0.35 + ambientRandom() * 0.75,
@@ -829,7 +1071,7 @@ export default function ToyBoard(props: BoardViewProps) {
       petalMesh.setColorAt(index, new THREE.Color(petalColors[index % petalColors.length]));
       return {
         angle: ambientRandom() * Math.PI * 2,
-        radius: 2.2 + ambientRandom() * 5.4,
+        radius: 2.2 + ambientRandom() * 6.0,
         y: GROUND_Y + 1.5 + ambientRandom() * 3.1,
         phase: ambientRandom() * Math.PI * 2,
         speed: 0.18 + ambientRandom() * 0.26,
@@ -851,11 +1093,11 @@ export default function ToyBoard(props: BoardViewProps) {
     });
     petalMesh.instanceMatrix.needsUpdate = true;
 
-    // --- Cell pads & highlights --------------------------------------------
+    // --- Cell pads, hover glow & hop-target concentric ripples -----------
     const pads = new Map<Cell, THREE.Group>();
     const hoverRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.64, 0.04, 10, 36),
-      new THREE.MeshBasicMaterial({ color: PALETTE.yellow, transparent: true, opacity: 0.92 })
+      new THREE.TorusGeometry(0.64, 0.045, 10, 36),
+      new THREE.MeshBasicMaterial({ color: 0xffe49c, transparent: true, opacity: 0.94 })
     );
     hoverRing.rotation.x = -Math.PI / 2;
     hoverRing.visible = false;
@@ -868,6 +1110,24 @@ export default function ToyBoard(props: BoardViewProps) {
     selectedRing.rotation.x = -Math.PI / 2;
     selectedRing.visible = false;
     boardRoot.add(selectedRing);
+
+    // Concentric valid-hop destination rings (pooled for up to 9 cells)
+    const hopDestRingGeo = new THREE.TorusGeometry(0.54, 0.028, 8, 32);
+    const hopDestRings: THREE.Mesh[] = Array.from({ length: 9 }, () => {
+      const m = new THREE.Mesh(
+        hopDestRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffebad,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+        })
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.visible = false;
+      boardRoot.add(m);
+      return m;
+    });
 
     const winRings: THREE.Mesh[] = [0, 1, 2].map(
       () =>
@@ -888,7 +1148,6 @@ export default function ToyBoard(props: BoardViewProps) {
       boardRoot.add(r);
     });
 
-    // Landing sparkle rings (drop + hop impact)
     const landingRingGeo = new THREE.TorusGeometry(0.6, 0.038, 8, 36);
     const landingRings: LandingRing[] = Array.from({ length: 6 }, () => {
       const mesh = new THREE.Mesh(
@@ -924,6 +1183,24 @@ export default function ToyBoard(props: BoardViewProps) {
       hitBoxes.push(box);
     }
 
+    const pieceShadowTexture = makeShadowTexture();
+    const pieceShadowGeo = new THREE.PlaneGeometry(1.16, 1.16);
+    const pieceShadowBaseMat = new THREE.MeshBasicMaterial({
+      map: pieceShadowTexture,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+
+    const emoteTextures: Record<MicroEmoteKind, THREE.CanvasTexture> = {
+      alert: makeEmoteTexture("alert"),
+      note: makeEmoteTexture("note"),
+      zzz: makeEmoteTexture("zzz"),
+      sparkle: makeEmoteTexture("sparkle"),
+      heart: makeEmoteTexture("heart"),
+      star: makeEmoteTexture("star"),
+    };
+
     let models: Models | null = null;
     let sparkleGeometry: THREE.BufferGeometry | null = null;
     let ghostX: THREE.Group | null = null;
@@ -934,16 +1211,24 @@ export default function ToyBoard(props: BoardViewProps) {
     const confetti: ConfettiPiece[] = [];
     const instancedSway: InstancedSway[] = [];
     const instancedSwayMeshes: THREE.InstancedMesh[] = [];
+    const fairyProps: FairyProp[] = [];
+    const lanternGlows: LanternGlow[] = [];
+    const butterflies: ButterflyActor[] = [];
+
+    // Hoisted temporaries: zero allocations inside tick().
     const swayMatrix = new THREE.Matrix4();
     const swayQuat = new THREE.Quaternion();
     const swayEuler = new THREE.Euler();
     const swayPos = new THREE.Vector3();
     const swayScaleVec = new THREE.Vector3();
-    const fairyProps: FairyProp[] = [];
+    const tmpBurstPos = new THREE.Vector3();
+    const tmpHopPos = new THREE.Vector3();
+    const tmpConfettiOffset = new THREE.Vector3();
+    const tmpEmoteWorld = new THREE.Vector3();
+    const threatProbe: { cell: number } = { cell: -1 };
+
     let scoreX: ScoreFigurine | null = null;
     let scoreO: ScoreFigurine | null = null;
-    let glowTexture: THREE.CanvasTexture | null = null;
-
     let hoveredCell: Cell | null = null;
     let shake: { cell: Cell; at: number } | null = null;
     let lastInvalidSignal = propsRef.current.invalidSignal;
@@ -957,9 +1242,8 @@ export default function ToyBoard(props: BoardViewProps) {
     let lastMoveAt = performance.now() / 1000;
     let lastSeenMoveCount = propsRef.current.moveCount;
     let prevWinner: Player | null = null;
-    const threatProbe: { cell: number } = { cell: -1 };
+    let activeHopTracker: { cell: Cell; born: number; duration: number } | null = null;
 
-    /** First empty cell that completes a line for `player`, or -1. No allocs. */
     const findThreatCell = (board: Board, player: Player, out: { cell: number }): boolean => {
       out.cell = -1;
       for (const line of WIN_LINES) {
@@ -979,31 +1263,36 @@ export default function ToyBoard(props: BoardViewProps) {
       return false;
     };
 
-    const spawnLandingRing = (position: THREE.Vector3, color: string, time: number) => {
+    const spawnLandingRing = (x: number, z: number, color: string, time: number) => {
       if (reducedMotion) return;
       const slot = landingRings.find((ring) => !ring.active);
       if (!slot) return;
       slot.active = true;
       slot.born = time;
       slot.mesh.visible = true;
-      slot.mesh.position.set(position.x, 0.435, position.z);
+      slot.mesh.position.set(x, 0.435, z);
       slot.mesh.scale.setScalar(0.72);
       (slot.mesh.material as THREE.MeshBasicMaterial).color.set(color);
       (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.92;
     };
 
-    const burst = (position: THREE.Vector3, count: number, color: string, time: number) => {
+    const burst = (x: number, y: number, z: number, count: number, color: string, time: number) => {
       if (!sparkleGeometry || reducedMotion) return;
+      tmpBurstPos.set(x, y, z);
       let spawned = 0;
       for (const particle of particles) {
         if (particle.active) continue;
         particle.active = true;
         particle.mesh.visible = true;
-        particle.mesh.position.copy(position);
+        particle.mesh.position.copy(tmpBurstPos);
         particle.mesh.scale.setScalar(0.65 + Math.random() * 0.7);
         const angle = Math.random() * Math.PI * 2;
         const speed = 1.4 + Math.random() * 2.6;
-        particle.velocity.set(Math.cos(angle) * speed, 2.4 + Math.random() * 3, Math.sin(angle) * speed);
+        particle.velocity.set(
+          Math.cos(angle) * speed,
+          2.4 + Math.random() * 3,
+          Math.sin(angle) * speed
+        );
         particle.spin.set(Math.random() * 8, Math.random() * 8, Math.random() * 8);
         particle.born = time;
         particle.life = 0.5 + Math.random() * 0.45;
@@ -1012,23 +1301,27 @@ export default function ToyBoard(props: BoardViewProps) {
       }
     };
 
-    const burstConfetti = (position: THREE.Vector3, count: number, time: number) => {
+    const burstConfetti = (x: number, y: number, z: number, count: number, time: number) => {
       if (reducedMotion) return;
+      tmpBurstPos.set(x, y, z);
       let spawned = 0;
       for (const piece of confetti) {
         if (piece.active) continue;
         piece.active = true;
         piece.mesh.visible = true;
-        piece.mesh.position.copy(position).add(
-          new THREE.Vector3(
-            (Math.random() - 0.5) * 2.2,
-            Math.random() * 0.45,
-            (Math.random() - 0.5) * 2.2
-          )
+        tmpConfettiOffset.set(
+          (Math.random() - 0.5) * 2.2,
+          Math.random() * 0.45,
+          (Math.random() - 0.5) * 2.2
         );
+        piece.mesh.position.copy(tmpBurstPos).add(tmpConfettiOffset);
         const angle = Math.random() * Math.PI * 2;
         const speed = 1.2 + Math.random() * 3.2;
-        piece.velocity.set(Math.cos(angle) * speed, 2.6 + Math.random() * 3.4, Math.sin(angle) * speed);
+        piece.velocity.set(
+          Math.cos(angle) * speed,
+          2.6 + Math.random() * 3.4,
+          Math.sin(angle) * speed
+        );
         piece.spin.set(2 + Math.random() * 6, 2 + Math.random() * 7, (Math.random() - 0.5) * 5);
         piece.born = time;
         piece.life = 1.6 + Math.random() * 1.1;
@@ -1050,13 +1343,13 @@ export default function ToyBoard(props: BoardViewProps) {
         if (player !== 0 && (!current || current.player !== player)) {
           if (current) {
             marks.delete(cell);
-            leaving.push({ group: current.group, leaveAt: now });
+            leaving.push({ group: current.group, shadow: current.shadow, leaveAt: now });
             removed.push(cell);
           }
           added.push(cell);
         } else if (player === 0 && current) {
           marks.delete(cell);
-          leaving.push({ group: current.group, leaveAt: now });
+          leaving.push({ group: current.group, shadow: current.shadow, leaveAt: now });
           removed.push(cell);
         }
       }
@@ -1072,25 +1365,42 @@ export default function ToyBoard(props: BoardViewProps) {
         if (player === 0) continue;
         const template = player === 1 ? models["mark-x.glb"] : models["mark-o.glb"];
         const group = cloneModel(template);
+        const shadow = new THREE.Mesh(pieceShadowGeo, pieceShadowBaseMat.clone());
+        shadow.rotation.x = -Math.PI / 2;
+        shadow.renderOrder = 1;
+
         const [x, , z] = cellWorldPosition(cell);
         const from = pairedTarget === cell ? relocatedFrom : null;
+        let initX = x;
+        let initY = MARK_Y + 2.5;
+        let initZ = z;
         if (from !== null) {
           const [fx, , fz] = cellWorldPosition(from);
-          group.position.set(fx, MARK_Y + 0.45, fz);
-          burst(new THREE.Vector3(fx, 0.5, fz), 5, PALETTE.yellow, now);
-        } else {
-          group.position.set(x, MARK_Y + 2.5, z);
+          initX = fx;
+          initY = MARK_Y + 0.45;
+          initZ = fz;
+          burst(fx, 0.5, fz, 5, PALETTE.yellow, now);
+          activeHopTracker = { cell, born: now, duration: reducedMotion ? 0.14 : 0.62 };
+          callbacksRef.current.onGameChime?.("hop");
         }
+        group.position.set(initX, initY, initZ);
         group.scale.setScalar(0.65);
         group.userData.cell = cell;
+        shadow.position.set(initX, MARK_Y + 0.008, initZ);
+
+        boardRoot.add(shadow);
         boardRoot.add(group);
         marks.set(cell, {
           group,
+          shadow,
           player,
           spawnAt: now,
           fromCell: from,
           landed: false,
           lift: 0,
+          curX: initX,
+          curY: initY,
+          curZ: initZ,
         });
       }
     };
@@ -1157,6 +1467,7 @@ export default function ToyBoard(props: BoardViewProps) {
           dragMoved = true;
           azimuth = dragStart.azimuth + (dx / 240) * HALF_PI;
           targetAzimuth = azimuth;
+          callbacksRef.current.onBoardDrag?.();
           if (!isMenu && hoveredCell !== null) {
             hoveredCell = null;
             callbacksRef.current.onHoverCell(null);
@@ -1195,7 +1506,6 @@ export default function ToyBoard(props: BoardViewProps) {
         callbacksRef.current.onViewAngleChange(angle);
         return;
       }
-      // Poke easter egg: figurines are raycast-clickable in both variants.
       if (scoreX || scoreO) {
         const rect = renderer.domElement.getBoundingClientRect();
         pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -1215,7 +1525,7 @@ export default function ToyBoard(props: BoardViewProps) {
           if (poked) {
             poked.animator.notify("poke");
             callbacksRef.current.onFigurinePoke?.(poked.side);
-            burst(new THREE.Vector3(poked.posX, GROUND_Y + 1.35, poked.posZ), 6, PALETTE.yellow, performance.now() / 1000);
+            burst(poked.posX, GROUND_Y + 1.38, poked.posZ, 7, PALETTE.yellow, performance.now() / 1000);
             if (isMenu) orbitResumeAt = performance.now() / 1000 + 2.4;
             return;
           }
@@ -1257,6 +1567,12 @@ export default function ToyBoard(props: BoardViewProps) {
       setViewAngle: (angle: number) => {
         if (!isMenu) targetAzimuth = shortestTarget(targetAzimuth, BASE_AZIMUTH + angle * HALF_PI);
       },
+      resetView: () => {
+        if (!isMenu) {
+          targetAzimuth = shortestTarget(targetAzimuth, BASE_AZIMUTH);
+          targetZoom = 1;
+        }
+      },
     };
 
     // --- Load miniature-garden GLB models ---------------------------------
@@ -1270,7 +1586,6 @@ export default function ToyBoard(props: BoardViewProps) {
       .then((entries) => {
         if (disposed) return;
         models = Object.fromEntries(entries) as Models;
-        glowTexture = makeGlowTexture();
 
         const board = cloneModel(models["board.glb"]);
         boardRoot.add(board);
@@ -1286,7 +1601,7 @@ export default function ToyBoard(props: BoardViewProps) {
         ghostX = cloneModel(models["mark-x.glb"]);
         ghostO = cloneModel(models["mark-o.glb"]);
         for (const ghost of [ghostX, ghostO]) {
-          setGroupOpacity(ghost, 0.46);
+          setGroupOpacity(ghost, 0.44);
           eachMaterial(ghost, (mat) => {
             mat.depthWrite = false;
             mat.transparent = true;
@@ -1295,39 +1610,17 @@ export default function ToyBoard(props: BoardViewProps) {
           boardRoot.add(ghost);
         }
 
-        // Scorekeeper mascots (cobalt upper-left, coral lower-right)
+        // Scorekeeper mascots: Pip (figurine-x) and Momo (figurine-o)
         const makeScoreFigurine = (
           u: number,
           v: number,
           side: Player,
-          primary: string,
-          foot: string,
-          belly: string,
+          modelFile: "figurine-x.glb" | "figurine-o.glb",
           accent: string,
           phase: number
         ): ScoreFigurine => {
           const [x, z] = groundToWorld(u, v);
-          const group = cloneModel(models!["figurine.glb"]);
-          eachMaterial(group, (mat) => {
-            if (!(mat instanceof THREE.MeshStandardMaterial)) return;
-            if (mat.name === "body") mat.color.set(primary);
-            else if (mat.name === "foot") mat.color.set(foot);
-            else if (mat.name === "belly") mat.color.set(belly);
-          });
-          // Topper identity: cobalt cross for X, pink leaf bud for O.
-          const topper = group.getObjectByName("topper") ?? null;
-          if (topper) {
-            topper.traverse((obj) => {
-              if (!(obj instanceof THREE.Mesh)) return;
-              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-              for (const mat of mats) {
-                if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
-                if (mat.name === "sprout") mat.color.set(side === 1 ? PALETTE.blue : PALETTE.pink);
-                else if (mat.name === "sprout-light")
-                  mat.color.set(side === 1 ? PALETTE.blueGlow : PALETTE.pinkGlow);
-              }
-            });
-          }
+          const group = cloneModel(models![modelFile]);
           const findPivot = (name: string): THREE.Group | null =>
             (group.getObjectByName(name) as THREE.Group | undefined) ?? null;
           group.position.set(x, GROUND_Y, z);
@@ -1338,14 +1631,31 @@ export default function ToyBoard(props: BoardViewProps) {
           const sprite = new THREE.Sprite(
             new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false })
           );
-          const spriteBaseY = GROUND_Y + 2.02;
+          const spriteBaseY = GROUND_Y + 1.88;
           sprite.position.set(x, spriteBaseY, z);
           sprite.scale.setScalar(0.68);
           worldRoot.add(sprite);
+
+          const emoteSprite = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: emoteTextures.sparkle,
+              transparent: true,
+              opacity: 0,
+              depthWrite: false,
+            })
+          );
+          emoteSprite.visible = false;
+          emoteSprite.renderOrder = 4;
+          worldRoot.add(emoteSprite);
+
+          const animator = new FigurineAnimator(side);
+          if (isMenu) animator.notify("menuWelcome");
+
           return {
             group,
             sprite,
             texture,
+            emoteSprite,
             shown: 0,
             displayed: 0,
             phase,
@@ -1353,40 +1663,61 @@ export default function ToyBoard(props: BoardViewProps) {
             side,
             posX: x,
             posZ: z,
-            animator: new FigurineAnimator(side),
+            animator,
             body: findPivot("body"),
             leftArm: findPivot("leftArm"),
             rightArm: findPivot("rightArm"),
+            leftFoot: findPivot("leftFoot"),
+            rightFoot: findPivot("rightFoot"),
             face: findPivot("faceGroup"),
             eyeLeft: findPivot("eyeLeft"),
             eyeRight: findPivot("eyeRight"),
-            topper: topper as THREE.Group | null,
+            topper: findPivot("topper"),
+            emoteAnchor: findPivot("emoteAnchor"),
             sibling: null,
             wasThreatened: false,
             wasSelected: false,
             wasRematchHover: false,
+            lastEmoteKind: null,
           };
         };
-        scoreX = makeScoreFigurine(-3.05, 3.05, 1, PALETTE.blue, "#1D58C4", "#FAF8F3", PALETTE.blue, 0);
-        scoreO = makeScoreFigurine(3.05, -3.05, 2, PALETTE.pink, "#D63D6C", "#FFF6F2", PALETTE.pink, 1.7);
+
+        scoreX = makeScoreFigurine(-3.45, 2.05, 1, "figurine-x.glb", PALETTE.blue, 0);
+        scoreO = makeScoreFigurine(3.45, -2.05, 2, "figurine-o.glb", PALETTE.pink, 1.7);
         scoreX.sibling = scoreO;
         scoreO.sibling = scoreX;
+        scoreX.animator.onIdleWaveStart = () => scoreO?.animator.notify("siblingWave");
+        scoreO.animator.onIdleWaveStart = () => scoreX?.animator.notify("siblingWave");
 
-        // Garden props: static kinds batch into one InstancedMesh per model
-        // part (one draw call per part, not per prop). Fairy strings stay
-        // cloned because their bulbs pulse and carry glow sprites.
+        // Instanced batching for all garden props across the 3 rings
         const swayAmounts: Partial<Record<PropKind, number>> = {
-          flower: 0.07,
+          flower: 0.075,
           plant: 0.045,
           succulent: 0.028,
-          bush: 0.02,
+          bush: 0.022,
+          tree: 0.016,
         };
-        const instancedKinds: PropKind[] = ["fence", "plant", "succulent", "bush", "flower", "stone"];
+        const instancedKinds: PropKind[] = [
+          "flagstone",
+          "stone",
+          "lantern",
+          "trellis",
+          "bench",
+          "watering-can",
+          "fence",
+          "plant",
+          "succulent",
+          "bush",
+          "flower",
+          "tree",
+        ];
+
         for (const kind of instancedKinds) {
           const entries = PROP_LAYOUT.filter((entry) => entry.kind === kind);
           const template = models[`${kind}.glb`];
           if (!template || entries.length === 0) continue;
           template.updateMatrixWorld(true);
+
           const matCache = new Map<THREE.Material, THREE.Material>();
           const clonePropMaterial = (source: THREE.Material): THREE.Material => {
             let cached = matCache.get(source);
@@ -1394,7 +1725,11 @@ export default function ToyBoard(props: BoardViewProps) {
               cached = source.clone();
               const surfaces = getSurfaceTextures();
               if (surfaces && cached instanceof THREE.MeshStandardMaterial) {
-                if (source.name === "wood" || source.name === "wood-dark" || source.name === "wood-light") {
+                if (
+                  source.name === "wood" ||
+                  source.name === "wood-dark" ||
+                  source.name === "wood-light"
+                ) {
                   cached.map = surfaces.wood;
                   cached.bumpMap = surfaces.wood;
                   cached.bumpScale = 0.02;
@@ -1405,32 +1740,70 @@ export default function ToyBoard(props: BoardViewProps) {
             }
             return cached;
           };
-          const parts: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material; matrix: THREE.Matrix4 }> = [];
+
+          const parts: Array<{
+            geometry: THREE.BufferGeometry;
+            material: THREE.Material;
+            matrix: THREE.Matrix4;
+          }> = [];
           template.traverse((obj) => {
             if (!(obj instanceof THREE.Mesh)) return;
             const material = Array.isArray(obj.material) ? obj.material[0] : obj.material;
             if (!material) return;
-            parts.push({ geometry: obj.geometry, material: clonePropMaterial(material), matrix: obj.matrixWorld.clone() });
+            parts.push({
+              geometry: obj.geometry,
+              material: clonePropMaterial(material),
+              matrix: obj.matrixWorld.clone(),
+            });
           });
+
           const placements = entries.map((entry) => {
             const [x, z] = groundToWorld(entry.u, entry.v);
+            const yOffset = kind === "flagstone" ? 0.01 : 0;
             return {
               x,
+              yOffset,
               z,
-              rotY: kind === "fence" ? ROT_U + (entry.rot ?? 0) : (entry.u + entry.v) * 0.7,
+              rotY:
+                kind === "fence" || kind === "trellis" || kind === "bench"
+                  ? ROT_U + (entry.rot ?? 0)
+                  : entry.rot !== undefined
+                    ? entry.rot
+                    : (entry.u + entry.v) * 0.7,
               scale: entry.s ?? 1,
               phase: entry.u * 0.7 + entry.v * 0.4,
             };
           });
+
+          // Warm glow halos for instanced lanterns
+          if (kind === "lantern") {
+            for (const pl of placements) {
+              const sprite = new THREE.Sprite(
+                new THREE.SpriteMaterial({
+                  map: sunHaloTex,
+                  color: 0xffdf8e,
+                  transparent: true,
+                  opacity: 0.52,
+                  blending: THREE.AdditiveBlending,
+                  depthWrite: false,
+                })
+              );
+              sprite.position.set(pl.x, GROUND_Y + 0.31 * pl.scale, pl.z);
+              sprite.scale.setScalar(1.3 * pl.scale);
+              worldRoot.add(sprite);
+              lanternGlows.push({ sprite, phase: pl.phase });
+            }
+          }
+
           const amount = swayAmounts[kind];
           for (const part of parts) {
             const mesh = new THREE.InstancedMesh(part.geometry, part.material, placements.length);
-            mesh.castShadow = true;
+            mesh.castShadow = kind !== "flagstone";
             mesh.receiveShadow = true;
             mesh.frustumCulled = false;
             placements.forEach((placement, index) => {
               const entryMatrix = new THREE.Matrix4().compose(
-                new THREE.Vector3(placement.x, GROUND_Y, placement.z),
+                new THREE.Vector3(placement.x, GROUND_Y + placement.yOffset, placement.z),
                 new THREE.Quaternion().setFromEuler(new THREE.Euler(0, placement.rotY, 0)),
                 new THREE.Vector3().setScalar(placement.scale)
               );
@@ -1455,6 +1828,7 @@ export default function ToyBoard(props: BoardViewProps) {
           }
         }
 
+        // Fairy light strings (warm animated pulse + bokeh halos)
         for (const entry of PROP_LAYOUT) {
           if (entry.kind !== "fairy") continue;
           const template = models["fairy-lights.glb"];
@@ -1467,36 +1841,71 @@ export default function ToyBoard(props: BoardViewProps) {
           prop.rotation.y = ROT_U + (entry.rot ?? 0);
           worldRoot.add(prop);
 
-          if (entry.kind === "fairy") {
-            const materials: THREE.MeshStandardMaterial[] = [];
-            const glows: THREE.Sprite[] = [];
-            const bulbMeshes: THREE.Mesh[] = [];
-            prop.traverse((obj) => {
-              if (!(obj instanceof THREE.Mesh)) return;
-              const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-              for (const mat of list) {
-                if (mat.name === "bulb" && mat instanceof THREE.MeshStandardMaterial) {
-                  if (!materials.includes(mat)) materials.push(mat);
-                  bulbMeshes.push(obj);
-                }
+          const materials: THREE.MeshStandardMaterial[] = [];
+          const glows: THREE.Sprite[] = [];
+          const bulbMeshes: THREE.Mesh[] = [];
+          prop.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
+            const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of list) {
+              if (mat.name === "bulb" && mat instanceof THREE.MeshStandardMaterial) {
+                if (!materials.includes(mat)) materials.push(mat);
+                bulbMeshes.push(obj);
               }
-            });
-            for (const bulb of bulbMeshes) {
-              const glow = new THREE.Sprite(
-                new THREE.SpriteMaterial({
-                  map: glowTexture,
-                  transparent: true,
-                  opacity: 0.6,
-                  blending: THREE.AdditiveBlending,
-                  depthWrite: false,
-                })
-              );
-              glow.position.copy(bulb.position).add(new THREE.Vector3(0, 0.02, 0));
-              glow.scale.setScalar(0.95);
-              prop.add(glow);
-              glows.push(glow);
             }
-            fairyProps.push({ group: prop, materials, glows, phase: entry.u * 0.9 + entry.v * 0.4 });
+          });
+          for (const bulb of bulbMeshes) {
+            const glow = new THREE.Sprite(
+              new THREE.SpriteMaterial({
+                map: sunHaloTex,
+                transparent: true,
+                opacity: 0.58,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+              })
+            );
+            glow.position.copy(bulb.position).add(new THREE.Vector3(0, 0.02, 0));
+            glow.scale.setScalar(0.98);
+            prop.add(glow);
+            glows.push(glow);
+          }
+          fairyProps.push({
+            group: prop,
+            materials,
+            glows,
+            phase: entry.u * 0.9 + entry.v * 0.4,
+          });
+        }
+
+        // 3 Ambient garden butterflies fluttering in figure-8 arcs over the flowers
+        const butterflyTemplate = models["butterfly.glb"];
+        if (butterflyTemplate && !reducedMotion) {
+          const butterflyConfigs = [
+            { u: -3.8, v: 3.4, rx: 1.5, rz: 1.1, y: GROUND_Y + 1.45, speed: 0.52, phase: 0.4 },
+            { u: 3.6, v: -3.2, rx: 1.35, rz: 1.25, y: GROUND_Y + 1.55, speed: 0.44, phase: 2.3 },
+            { u: -3.4, v: -3.2, rx: 1.6, rz: 1.0, y: GROUND_Y + 1.35, speed: 0.48, phase: 4.1 },
+          ];
+          for (const cfg of butterflyConfigs) {
+            const [cx, cz] = groundToWorld(cfg.u, cfg.v);
+            const b = cloneModel(butterflyTemplate);
+            b.scale.setScalar(1.15);
+            b.position.set(cx, cfg.y, cz);
+            worldRoot.add(b);
+            butterflies.push({
+              group: b,
+              leftWing: (b.getObjectByName("leftWing") as THREE.Group | undefined) ?? null,
+              rightWing: (b.getObjectByName("rightWing") as THREE.Group | undefined) ?? null,
+              centerX: cx,
+              centerZ: cz,
+              radiusX: cfg.rx,
+              radiusZ: cfg.rz,
+              baseY: cfg.y,
+              speed: cfg.speed,
+              phase: cfg.phase,
+              posX: cx,
+              posY: cfg.y,
+              posZ: cz,
+            });
           }
         }
 
@@ -1530,7 +1939,6 @@ export default function ToyBoard(props: BoardViewProps) {
           }
         }
 
-        // Victory petals / confetti (petal-shaped paper pieces)
         const confettiGeo = new THREE.CircleGeometry(0.12, 5);
         confettiGeo.scale(1, 0.6, 1);
         const confettiPalette = [
@@ -1582,14 +1990,13 @@ export default function ToyBoard(props: BoardViewProps) {
       if (isMenu) {
         if (!reducedMotion) {
           if (!dragStart && now >= orbitResumeAt) {
-            azimuth += dt * 0.062;
+            azimuth += dt * 0.058;
             targetAzimuth = azimuth;
           }
           elevation = SCENIC_ELEVATION + Math.sin(now * 0.22) * 0.03;
         }
         zoom = SCENIC_ZOOM;
       } else if (!introDone) {
-        // 700ms ease-out-cubic scenic → focused gameplay push-in.
         const t = Math.min(1, Math.max(0, (now - introStartedAt) / 0.7));
         const eased = easeOutCubic(t);
         azimuth = scenicStart + (BASE_AZIMUTH - scenicStart) * eased;
@@ -1613,7 +2020,7 @@ export default function ToyBoard(props: BoardViewProps) {
       const p = propsRef.current;
       syncMarks(p.board, now, p.lastMove);
 
-      // Turn change: the active scorekeeper does an eager anticipation hop.
+      // Turn change: eager anticipation hop
       if (p.turn !== lastTurn) {
         if (!p.winner && !p.draw) {
           const figurine = p.turn === 1 ? scoreX : scoreO;
@@ -1622,8 +2029,7 @@ export default function ToyBoard(props: BoardViewProps) {
         lastTurn = p.turn;
       }
 
-      // Move landed: mover celebrates, opponent pays attention. Also stamps
-      // the clock used for thinking/impatient reactions.
+      // Move landed
       if (p.moveCount !== lastSeenMoveCount) {
         lastSeenMoveCount = p.moveCount;
         lastMoveAt = now;
@@ -1633,7 +2039,9 @@ export default function ToyBoard(props: BoardViewProps) {
         watcher?.animator.notify("opponentMove");
         if (mover) {
           burst(
-            new THREE.Vector3(mover.posX, GROUND_Y + 1.5, mover.posZ),
+            mover.posX,
+            GROUND_Y + 1.5,
+            mover.posZ,
             5,
             mover.side === 1 ? PALETTE.blue : PALETTE.pink,
             now
@@ -1641,7 +2049,7 @@ export default function ToyBoard(props: BoardViewProps) {
         }
       }
 
-      // Round outcome transitions drive victory/defeat/reset reactions.
+      // Round outcomes
       if (p.winner && p.winner !== prevWinner) {
         const champ = p.winner === 1 ? scoreX : scoreO;
         const runnerUp = p.winner === 1 ? scoreO : scoreX;
@@ -1653,7 +2061,6 @@ export default function ToyBoard(props: BoardViewProps) {
       }
       prevWinner = p.winner;
 
-      // Signals: invalid shake, restart ripple, win, draw
       if (p.invalidSignal !== lastInvalidSignal) {
         lastInvalidSignal = p.invalidSignal;
         shake = p.invalidCell !== null ? { cell: p.invalidCell, at: now } : null;
@@ -1661,27 +2068,29 @@ export default function ToyBoard(props: BoardViewProps) {
       if (p.restartSignal !== lastRestartSignal) {
         lastRestartSignal = p.restartSignal;
         rippleAt = now;
-        burst(new THREE.Vector3(0, 0.6, 0), 18, PALETTE.yellow, now);
+        burst(0, 0.6, 0, 18, PALETTE.yellow, now);
       }
       const winKey = `${p.round}-${p.moveCount}-${p.winner ?? "none"}`;
       if (p.winningLine && winKey !== lastWinKey) {
         lastWinKey = winKey;
         winAt = now;
-        const center = new THREE.Vector3(0, 0.7, 0);
-        burst(center, 28, PALETTE.yellow, now);
-        burst(center, 20, p.winner === 1 ? PALETTE.blue : PALETTE.pink, now);
-        burstConfetti(center, CONFETTI_COUNT, now);
+        burst(0, 0.7, 0, 28, PALETTE.yellow, now);
+        burst(0, 0.7, 0, 20, p.winner === 1 ? PALETTE.blue : PALETTE.pink, now);
+        burstConfetti(0, 0.7, 0, CONFETTI_COUNT, now);
       }
       if (!p.winningLine) lastWinKey = "";
       if (p.draw && !lastDraw) drawAt = now;
       lastDraw = p.draw;
 
-      // Ambient instanced pollen & drifting petals
+      // Ambient instanced pollen & petals
       if (!reducedMotion && (pollenMesh.visible || petalMesh.visible)) {
         for (let i = 0; i < POLLEN_COUNT; i++) {
           const seed = pollenSeeds[i];
           const t = now * seed.speed + seed.phase;
-          const x = Math.cos(seed.angle) * seed.radius + Math.sin(t) * seed.amp + Math.sin(t * 0.5 + 1) * 0.2;
+          const x =
+            Math.cos(seed.angle) * seed.radius +
+            Math.sin(t) * seed.amp +
+            Math.sin(t * 0.5 + 1) * 0.2;
           const y = seed.y + Math.sin(t * 0.8 + 0.4) * 0.32;
           const z = Math.sin(seed.angle) * seed.radius + Math.cos(t * 0.8) * seed.amp;
           const s = seed.scale * (0.74 + 0.26 * Math.sin(t * 1.7));
@@ -1692,6 +2101,7 @@ export default function ToyBoard(props: BoardViewProps) {
           pollenMesh.setMatrixAt(i, driftDummy.matrix);
         }
         pollenMesh.instanceMatrix.needsUpdate = true;
+
         for (let i = 0; i < PETAL_COUNT; i++) {
           const seed = petalSeeds[i];
           const t = now * seed.speed + seed.phase;
@@ -1707,7 +2117,29 @@ export default function ToyBoard(props: BoardViewProps) {
         petalMesh.instanceMatrix.needsUpdate = true;
       }
 
-      // Cell pads: hover lift, shake, and restart ripple
+      // Figure-8 butterflies
+      if (!reducedMotion) {
+        for (const bf of butterflies) {
+          const t = now * bf.speed + bf.phase;
+          const nx = bf.centerX + Math.sin(t) * bf.radiusX;
+          const nz = bf.centerZ + Math.sin(t * 2) * bf.radiusZ * 0.55;
+          const ny = bf.baseY + Math.sin(t * 2.4) * 0.22;
+          const dx = nx - bf.posX;
+          const dz = nz - bf.posZ;
+          bf.posX = nx;
+          bf.posY = ny;
+          bf.posZ = nz;
+          bf.group.position.set(nx, ny, nz);
+          if (Math.abs(dx) + Math.abs(dz) > 0.0002) {
+            bf.group.rotation.y = Math.atan2(dx, dz);
+          }
+          const flap = Math.sin(now * 14 + bf.phase) * 0.78;
+          if (bf.leftWing) bf.leftWing.rotation.z = -flap;
+          if (bf.rightWing) bf.rightWing.rotation.z = flap;
+        }
+      }
+
+      // Cell pads
       const rippleElapsed = now - rippleAt;
       for (const [cell, pad] of pads) {
         const [x, , z] = cellWorldPosition(cell);
@@ -1725,14 +2157,16 @@ export default function ToyBoard(props: BoardViewProps) {
           if (t >= 1) shake = null;
           else shakeX = Math.sin(t * 58) * 0.14 * (1 - t);
           eachMaterial(pad, (mat) => {
-            if (mat instanceof THREE.MeshStandardMaterial) {
+            if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
               mat.emissive.set("#FF7A7A");
               mat.emissiveIntensity = (1 - t) * 0.45;
             }
           });
         } else {
           eachMaterial(pad, (mat) => {
-            if (mat instanceof THREE.MeshStandardMaterial) mat.emissiveIntensity = 0;
+            if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
+              mat.emissiveIntensity = 0;
+            }
           });
         }
         const speed = reducedMotion ? 18 : 14;
@@ -1742,8 +2176,9 @@ export default function ToyBoard(props: BoardViewProps) {
         pad.scale.set(s, 1, s);
       }
 
-      // Marks: squash-stretch drop, parabolic hop + tilt, idle, selected, win pulse
+      // Marks: squash-stretch drop, parabolic hop, contact shadow & hop tracking
       const winSet = new Set(p.winningLine ?? []);
+      let hopTrackActive = false;
       for (const [cell, entry] of marks) {
         const [x, , z] = cellWorldPosition(cell);
         const age = now - entry.spawnAt;
@@ -1773,6 +2208,10 @@ export default function ToyBoard(props: BoardViewProps) {
           tiltX = arc * (reducedMotion ? 0.03 : 0.22) * (z >= fz ? 1 : -1);
           scaleY *= 1 + arc * (reducedMotion ? 0 : 0.14);
           scaleXZ *= 1 - arc * (reducedMotion ? 0 : 0.06);
+          if (t < 1 && activeHopTracker?.cell === cell) {
+            hopTrackActive = true;
+            tmpHopPos.set(px, py + 0.2, pz);
+          }
           if (!entry.landed && t >= 0.9) landedNow = true;
         } else if (t < fallEnd) {
           const f = t / fallEnd;
@@ -1792,8 +2231,13 @@ export default function ToyBoard(props: BoardViewProps) {
         if (landedNow) {
           entry.landed = true;
           const color = entry.player === 1 ? PALETTE.blue : PALETTE.pink;
-          spawnLandingRing(new THREE.Vector3(x, 0.435, z), color, now);
-          burst(new THREE.Vector3(x, 0.45, z), entry.fromCell !== null ? 8 : 6, color, now);
+          spawnLandingRing(x, z, color, now);
+          burst(x, 0.45, z, entry.fromCell !== null ? 8 : 6, color, now);
+          if (entry.fromCell !== null) {
+            const mover = entry.player === 1 ? scoreX : scoreO;
+            mover?.animator.notify("hopLand");
+            if (activeHopTracker?.cell === cell) activeHopTracker = null;
+          }
         }
 
         const isSelected = p.phase === "target" && p.selected === cell;
@@ -1815,7 +2259,7 @@ export default function ToyBoard(props: BoardViewProps) {
             scaleXZ *= 1.08;
             scaleY *= 1.08;
             if (Math.random() < dt * 5) {
-              burst(new THREE.Vector3(x, py + 0.35, z), 1, PALETTE.yellow, now);
+              burst(x, py + 0.35, z, 1, PALETTE.yellow, now);
             }
           } else if (!isWin && !p.winner) {
             py += Math.sin(now * 2.3 + cell * 0.8) * 0.032;
@@ -1838,12 +2282,30 @@ export default function ToyBoard(props: BoardViewProps) {
           px += Math.sin(st * 58) * 0.12 * (1 - st);
         }
 
+        entry.curX = px;
+        entry.curY = py;
+        entry.curZ = pz;
         entry.group.position.set(px, py, pz);
         entry.group.scale.set(scaleXZ, scaleY, scaleXZ);
         entry.group.rotation.set(tiltX, spin, tiltZ);
+
+        // Grounded contact shadow tracks piece XZ and fades/shrinks with elevation
+        const heightAboveWell = Math.max(0, py - MARK_Y);
+        const shadowScale = Math.max(0.45, 1.04 - heightAboveWell * 0.22);
+        entry.shadow.position.set(px, MARK_Y + 0.006, pz);
+        entry.shadow.scale.setScalar(shadowScale);
+        (entry.shadow.material as THREE.MeshBasicMaterial).opacity =
+          0.38 * Math.max(0.18, 1 - heightAboveWell * 0.4);
+
         setEmissive(
           entry.group,
-          isWin ? (p.winner === 1 ? PALETTE.blue : PALETTE.pink) : isSelected ? PALETTE.yellow : "#000000",
+          isWin
+            ? p.winner === 1
+              ? PALETTE.blue
+              : PALETTE.pink
+            : isSelected
+              ? PALETTE.yellow
+              : "#000000",
           isWin ? 0.28 : isSelected ? 0.3 : 0
         );
       }
@@ -1868,14 +2330,17 @@ export default function ToyBoard(props: BoardViewProps) {
         const t = (now - item.leaveAt) / (reducedMotion ? 0.12 : 0.3);
         if (t >= 1) {
           boardRoot.remove(item.group);
+          boardRoot.remove(item.shadow);
           item.group.traverse((obj) => {
             if (obj instanceof THREE.Mesh && !Array.isArray(obj.material)) obj.material.dispose();
           });
+          (item.shadow.material as THREE.Material).dispose();
           leaving.splice(i, 1);
         } else {
           item.group.position.y += dt * 2.8;
           item.group.scale.setScalar(Math.max(0.01, 1 - t));
           setGroupOpacity(item.group, 1 - t);
+          (item.shadow.material as THREE.MeshBasicMaterial).opacity = 0.34 * (1 - t);
         }
       }
 
@@ -1896,7 +2361,7 @@ export default function ToyBoard(props: BoardViewProps) {
         (particle.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
       }
 
-      // Victory confetti / petals
+      // Victory petals / confetti
       for (const piece of confetti) {
         if (!piece.active) continue;
         const t = (now - piece.born) / piece.life;
@@ -1921,10 +2386,10 @@ export default function ToyBoard(props: BoardViewProps) {
         (piece.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (1 - t) * 2.4);
       }
 
-      // Gentle sway of garden plants, flowers and fairy-light strings
+      // Garden sway, lantern shimmer & fairy lights
       if (!reducedMotion) {
         for (const record of instancedSway) {
-          const swayAngle = Math.sin(now * 1.6 + record.phase) * record.amount;
+          const swayAngle = Math.sin(now * 1.55 + record.phase) * record.amount;
           swayEuler.set(0, record.rotY, swayAngle);
           swayQuat.setFromEuler(swayEuler);
           swayPos.set(record.x, GROUND_Y, record.z);
@@ -1933,13 +2398,40 @@ export default function ToyBoard(props: BoardViewProps) {
           record.mesh.setMatrixAt(record.index, swayMatrix.multiply(record.partMatrix));
         }
         for (const mesh of instancedSwayMeshes) mesh.instanceMatrix.needsUpdate = true;
+        for (const lantern of lanternGlows) {
+          const flicker = 0.46 + Math.sin(now * 3.2 + lantern.phase) * 0.1 + Math.sin(now * 7.1 + lantern.phase) * 0.05;
+          (lantern.sprite.material as THREE.SpriteMaterial).opacity = flicker;
+        }
         for (const fairy of fairyProps) {
           const pulse = 0.5 + Math.sin(now * 2.1 + fairy.phase) * 0.5;
           for (const mat of fairy.materials) mat.emissiveIntensity = 1.25 + pulse * 0.75;
           for (const glow of fairy.glows) {
             (glow.material as THREE.SpriteMaterial).opacity = 0.44 + pulse * 0.3;
           }
-          fairy.group.rotation.z = Math.sin(now * 1.15 + fairy.phase) * 0.034;
+          fairy.group.rotation.z = Math.sin(now * 1.15 + fairy.phase) * 0.03;
+        }
+      }
+
+      // Concentric valid-hop destination ripples when aiming a hop
+      const showHopTargets =
+        !isMenu &&
+        p.canInteract &&
+        p.phase === "target" &&
+        p.selected !== null &&
+        !p.winner &&
+        !p.draw;
+      for (let cell = 0; cell < 9; cell++) {
+        const ring = hopDestRings[cell];
+        if (showHopTargets && p.board[cell] === 0 && cell !== hoveredCell) {
+          const [hx, , hz] = cellWorldPosition(cell);
+          const pulse = reducedMotion ? 0.5 : (now * 1.1 + cell * 0.12) % 1;
+          ring.visible = true;
+          ring.position.set(hx, 0.415, hz);
+          ring.scale.setScalar(0.84 + pulse * 0.28);
+          (ring.material as THREE.MeshBasicMaterial).opacity =
+            (reducedMotion ? 0.45 : (1 - pulse) * 0.65) * 0.85;
+        } else {
+          ring.visible = false;
         }
       }
 
@@ -1996,7 +2488,9 @@ export default function ToyBoard(props: BoardViewProps) {
           );
           const pulse = reducedMotion ? 0 : Math.sin(now * 6.5 - idx * 0.7);
           ring.scale.setScalar(1 + pulse * 0.12);
-          (ring.material as THREE.MeshBasicMaterial).opacity = reducedMotion ? 0.85 : 0.68 + pulse * 0.25;
+          (ring.material as THREE.MeshBasicMaterial).opacity = reducedMotion
+            ? 0.85
+            : 0.68 + pulse * 0.25;
           ring.visible = true;
         });
       } else {
@@ -2007,7 +2501,9 @@ export default function ToyBoard(props: BoardViewProps) {
       const winElapsed = Math.max(0, now - winAt);
       const drawElapsed = Math.max(0, now - drawAt);
       const celebration =
-        !reducedMotion && p.winningLine ? Math.exp(-winElapsed * 2.4) * Math.sin(winElapsed * 16) * 0.05 : 0;
+        !reducedMotion && p.winningLine
+          ? Math.exp(-winElapsed * 2.4) * Math.sin(winElapsed * 16) * 0.05
+          : 0;
       const wobble =
         !reducedMotion && p.draw && drawElapsed < 1.6
           ? Math.exp(-drawElapsed * 2) * Math.sin(drawElapsed * 14) * 0.075
@@ -2020,15 +2516,17 @@ export default function ToyBoard(props: BoardViewProps) {
           (rippleElapsed < 0.6 ? Math.sin(rippleElapsed * 10) * Math.exp(-rippleElapsed * 4) * 0.025 : 0)
       );
 
-      // Scorekeeper mascots: count up, then pose from the figurine animator
-      // (idle breathing/blink, lookAt tracking, turn/threat/win reactions).
+      // Beat state for gentle mascot head-bob & jig eligibility
+      const beat = beatRef.current();
+
+      // Scorekeeper mascots: update reactions, idle life, look-at, micro-emotes
       const updateScore = (entry: ScoreFigurine | null, target: number, accent: string) => {
         if (!entry) return;
         const anim = entry.animator;
         const inp = anim.input;
         if (target > entry.shown) {
           anim.notify("score");
-          burst(new THREE.Vector3(entry.posX, GROUND_Y + 1.5, entry.posZ), 7, accent, now);
+          burst(entry.posX, GROUND_Y + 1.5, entry.posZ, 7, accent, now);
         }
         entry.shown = target;
         entry.displayed += (target - entry.displayed) * Math.min(1, dt * 6);
@@ -2042,7 +2540,6 @@ export default function ToyBoard(props: BoardViewProps) {
           entry.texture = nextTexture;
         }
 
-        // Continuous context for the reaction state machine.
         const opponent: Player = entry.side === 1 ? 2 : 1;
         const gameOver = Boolean(p.winner || p.draw);
         inp.reducedMotion = reducedMotion;
@@ -2055,35 +2552,70 @@ export default function ToyBoard(props: BoardViewProps) {
         if (inp.selectedByMe && !entry.wasSelected) anim.notify("pieceSelected");
         entry.wasSelected = inp.selectedByMe;
 
-        // Threat detection: can the opponent win next turn / am I threatening?
+        inp.musicPlaying = beat.active;
+        inp.musicBeatPhase = beat.phase;
+        inp.musicPulse = beat.pulse;
+        inp.idleEnabled = isMenu || (!gameOver && !inp.selectedByMe && sinceMove > 2.5);
+
+        // Relative yaw to sibling figurine for friendly idle waves
+        if (entry.sibling) {
+          const sdx = entry.sibling.posX - entry.posX;
+          const sdz = entry.sibling.posZ - entry.posZ;
+          let sibYaw = Math.atan2(sdx, sdz) - azimuth;
+          while (sibYaw > Math.PI) sibYaw -= Math.PI * 2;
+          while (sibYaw < -Math.PI) sibYaw += Math.PI * 2;
+          inp.siblingYaw = THREE.MathUtils.clamp(sibYaw, -0.85, 0.85);
+        }
+
+        // Nearest butterfly look-at target for butterfly idle emote
+        if (butterflies.length > 0) {
+          const bf = butterflies[entry.side === 1 ? 0 : 1] ?? butterflies[0];
+          const bdx = bf.posX - entry.posX;
+          const bdz = bf.posZ - entry.posZ;
+          let bYaw = Math.atan2(bdx, bdz) - azimuth;
+          while (bYaw > Math.PI) bYaw -= Math.PI * 2;
+          while (bYaw < -Math.PI) bYaw += Math.PI * 2;
+          inp.butterflyActive = true;
+          inp.butterflyYaw = THREE.MathUtils.clamp(bYaw, -0.7, 0.7);
+          inp.butterflyPitch = 0.28;
+        } else {
+          inp.butterflyActive = false;
+        }
+
+        // Threat detection
         const threatenedNow = !gameOver && findThreatCell(p.board, opponent, threatProbe);
         const threatCell = threatProbe.cell;
         const threateningNow = !gameOver && findThreatCell(p.board, entry.side, threatProbe);
         inp.threatened = threatenedNow;
         inp.threatening = threateningNow;
         if (threatenedNow && !entry.wasThreatened) {
-          // Micro sparkle pop on threat detection (pooled particles).
-          burst(new THREE.Vector3(entry.posX, GROUND_Y + 1.6, entry.posZ), 6, PALETTE.yellow, now);
+          burst(entry.posX, GROUND_Y + 1.6, entry.posZ, 6, PALETTE.yellow, now);
+          callbacksRef.current.onGameChime?.("threat");
         }
         if (!threatenedNow && entry.wasThreatened && !gameOver && p.lastMovePlayer === entry.side) {
           anim.notify("threatBlocked");
           entry.sibling?.animator.notify("opponentBlocked");
-          burst(new THREE.Vector3(entry.posX, GROUND_Y + 1.5, entry.posZ), 8, accent, now);
+          burst(entry.posX, GROUND_Y + 1.5, entry.posZ, 8, accent, now);
+          callbacksRef.current.onGameChime?.("blocked");
         }
         entry.wasThreatened = threatenedNow;
 
-        // Rematch hover springs the defeated figurine back up eagerly.
         const rematchHoverNow = Boolean(propsRef.current.rematchHover);
         if (rematchHoverNow && !entry.wasRematchHover) anim.notify("rematchHoverStart");
         else if (!rematchHoverNow && entry.wasRematchHover) anim.notify("rematchHoverEnd");
         entry.wasRematchHover = rematchHoverNow;
 
-        // LookAt: danger square beats hovered cell beats the moving piece.
+        // LookAt: mid-air hopping piece > danger square > hovered cell > last move
         let lookTx = 0;
         let lookTz = 0;
         let lookTy = 0.45;
         let hasLook = false;
-        if (threatenedNow && threatCell >= 0) {
+        if (hopTrackActive) {
+          lookTx = tmpHopPos.x;
+          lookTy = tmpHopPos.y;
+          lookTz = tmpHopPos.z;
+          hasLook = true;
+        } else if (threatenedNow && threatCell >= 0) {
           const [cx, , cz] = cellWorldPosition(threatCell as Cell);
           lookTx = cx;
           lookTz = cz;
@@ -2108,34 +2640,95 @@ export default function ToyBoard(props: BoardViewProps) {
           let relYaw = worldYaw - azimuth;
           while (relYaw > Math.PI) relYaw -= Math.PI * 2;
           while (relYaw < -Math.PI) relYaw += Math.PI * 2;
-          inp.lookYawTarget = THREE.MathUtils.clamp(relYaw, -0.65, 0.65);
+          inp.lookYawTarget = THREE.MathUtils.clamp(relYaw, -0.68, 0.68);
           const dist = Math.max(0.001, Math.hypot(dx, dz));
-          inp.lookPitchTarget = THREE.MathUtils.clamp(Math.atan2(GROUND_Y + 1.5 - lookTy, dist), -0.1, 0.45);
+          inp.lookPitchTarget = THREE.MathUtils.clamp(
+            Math.atan2(GROUND_Y + 1.5 - lookTy, dist),
+            -0.32,
+            0.45
+          );
         }
 
         const pose = anim.update(dt);
         const base = 1.04;
-        entry.group.position.set(entry.posX, GROUND_Y + pose.hopY, entry.posZ);
-        entry.group.scale.set(base * pose.rootScaleXZ, base * pose.rootScaleY, base * pose.rootScaleXZ);
-        entry.group.rotation.set(0, azimuth + pose.spin, 0);
+        const yawWorld = azimuth + pose.spin;
+        const fwdX = Math.sin(yawWorld) * pose.forwardZ;
+        const fwdZ = Math.cos(yawWorld) * pose.forwardZ;
+
+        entry.group.position.set(entry.posX + fwdX, GROUND_Y + pose.hopY, entry.posZ + fwdZ);
+        entry.group.scale.set(
+          base * pose.rootScaleXZ,
+          base * pose.rootScaleY,
+          base * pose.rootScaleXZ
+        );
+        entry.group.rotation.set(0, yawWorld, 0);
+
         if (entry.body) {
           entry.body.rotation.set(pose.bodyPitch, pose.bodyYaw, pose.bodyRoll);
           entry.body.scale.set(pose.bodyScaleXZ, pose.bodyScaleY, pose.bodyScaleXZ);
         }
-        if (entry.leftArm) entry.leftArm.rotation.z = pose.armLeftZ;
-        if (entry.rightArm) entry.rightArm.rotation.z = pose.armRightZ;
-        if (entry.leftArm && entry.rightArm) {
-          entry.leftArm.rotation.x = pose.armPitch;
-          entry.rightArm.rotation.x = pose.armPitch;
+        if (entry.leftArm) {
+          entry.leftArm.rotation.z = pose.armLeftZ;
+          entry.leftArm.rotation.x = pose.armLeftPitch;
+        }
+        if (entry.rightArm) {
+          entry.rightArm.rotation.z = pose.armRightZ;
+          entry.rightArm.rotation.x = pose.armRightPitch;
+        }
+        if (entry.leftFoot) {
+          entry.leftFoot.position.y = 0.085 + pose.footLeftY;
+          entry.leftFoot.rotation.x = pose.footLeftPitch;
+        }
+        if (entry.rightFoot) {
+          entry.rightFoot.position.y = 0.085 + pose.footRightY;
+          entry.rightFoot.rotation.x = pose.footRightPitch;
         }
         if (entry.face) entry.face.rotation.set(pose.facePitch, pose.faceYaw, 0);
         if (entry.eyeLeft) entry.eyeLeft.scale.set(pose.eyeScaleX, pose.eyeScaleY, 1);
         if (entry.eyeRight) entry.eyeRight.scale.set(pose.eyeScaleX, pose.eyeScaleY, 1);
         if (entry.topper) entry.topper.rotation.set(pose.topperPitch, 0, pose.topperRoll);
 
-        entry.sprite.position.y = entry.spriteBaseY + pose.hopY * 1.15;
+        entry.sprite.position.set(
+          entry.posX + fwdX,
+          entry.spriteBaseY + pose.hopY * 1.15,
+          entry.posZ + fwdZ
+        );
         entry.sprite.scale.setScalar(0.68);
+
+        // Micro-emote billboard pop above mascot
+        const em = pose.emote;
+        if (em.active && em.kind) {
+          if (entry.lastEmoteKind !== em.kind) {
+            entry.lastEmoteKind = em.kind;
+            (entry.emoteSprite.material as THREE.SpriteMaterial).map = emoteTextures[em.kind];
+            (entry.emoteSprite.material as THREE.SpriteMaterial).needsUpdate = true;
+          }
+          const progress = Math.min(1, em.age / Math.max(0.2, em.duration));
+          const popScale =
+            progress < 0.18
+              ? 0.55 + 0.45 * easeOutBack(progress / 0.18)
+              : progress > 0.78
+                ? 1 - (progress - 0.78) * 0.6
+                : 1;
+          const alpha = progress < 0.1 ? progress / 0.1 : progress > 0.75 ? (1 - progress) / 0.25 : 1;
+          if (entry.emoteAnchor) {
+            entry.emoteAnchor.getWorldPosition(tmpEmoteWorld);
+          } else {
+            tmpEmoteWorld.set(entry.posX, GROUND_Y + 1.65, entry.posZ);
+          }
+          entry.emoteSprite.visible = true;
+          entry.emoteSprite.position.set(
+            tmpEmoteWorld.x + 0.38,
+            tmpEmoteWorld.y + 0.12 + progress * 0.16,
+            tmpEmoteWorld.z
+          );
+          entry.emoteSprite.scale.setScalar(0.56 * popScale);
+          (entry.emoteSprite.material as THREE.SpriteMaterial).opacity = Math.max(0, Math.min(1, alpha));
+        } else {
+          entry.emoteSprite.visible = false;
+        }
       };
+
       updateScore(scoreX, p.score.x, PALETTE.blue);
       updateScore(scoreO, p.score.o, PALETTE.pink);
 
@@ -2163,6 +2756,8 @@ export default function ToyBoard(props: BoardViewProps) {
       skyMaterial.dispose();
       patioSlab.geometry.dispose();
       patioSlabMat.dispose();
+      patioCurb.geometry.dispose();
+      patioCurbMat.dispose();
       patio.geometry.dispose();
       patioMat.dispose();
       patioTexture.dispose();
@@ -2170,7 +2765,7 @@ export default function ToyBoard(props: BoardViewProps) {
       lawnRimMat.dispose();
       patchGeometry.dispose();
       patchMaterials.forEach((m) => m.dispose());
-      for (const ring of [hoverRing, selectedRing, ...winRings]) {
+      for (const ring of [hoverRing, selectedRing, ...winRings, ...hopDestRings]) {
         ring.geometry.dispose();
         (ring.material as THREE.Material).dispose();
       }
@@ -2180,11 +2775,18 @@ export default function ToyBoard(props: BoardViewProps) {
       pollenMat.dispose();
       petalGeo.dispose();
       petalMat.dispose();
+      pieceShadowGeo.dispose();
+      pieceShadowBaseMat.dispose();
+      pieceShadowTexture.dispose();
+      Object.values(emoteTextures).forEach((tex) => tex.dispose());
       particles.forEach((pt) => (pt.mesh.material as THREE.Material).dispose());
       confetti.forEach((piece) => (piece.mesh.material as THREE.Material).dispose());
       scoreX?.texture.dispose();
       scoreO?.texture.dispose();
-      glowTexture?.dispose();
+      (scoreX?.emoteSprite.material as THREE.Material | undefined)?.dispose();
+      (scoreO?.emoteSprite.material as THREE.Material | undefined)?.dispose();
+      sunHaloTex.dispose();
+      (sunHalo.material as THREE.Material).dispose();
       renderer.dispose();
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
     };
@@ -2193,6 +2795,10 @@ export default function ToyBoard(props: BoardViewProps) {
   useEffect(() => {
     apiRef.current?.setViewAngle(props.viewAngle);
   }, [props.viewAngle]);
+
+  useEffect(() => {
+    if (props.resetViewSignal) apiRef.current?.resetView();
+  }, [props.resetViewSignal]);
 
   return (
     <div className={`board-host${props.variant === "menu" ? " board-host--menu" : ""}`} ref={hostRef}>
