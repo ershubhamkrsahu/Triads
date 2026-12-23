@@ -3,9 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Check, ChevronDown, Coins, Swords, Target, Trophy, X } from "lucide-react";
+import { Check, ChevronDown, Swords, Target, Trophy, X } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
 import MenuGarden from "@/components/MenuGarden";
+import TriadWordmark from "@/components/TriadWordmark";
+import {
+  IconCoin,
+  IconQuests,
+  ModeAiIcon,
+  ModeLocalIcon,
+  ModePrivateRoomIcon,
+  ModeQuickMatchIcon,
+} from "@/components/icons/TriadIcons";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useAudio } from "@/providers/AudioProvider";
 import { AI_DIFFICULTIES } from "@/lib/game";
@@ -20,60 +29,11 @@ import {
   panelReveal,
 } from "@/lib/motion";
 
-/* ---------- Bespoke dock icons ---------- */
-
-function LocalPlayIcon() {
-  return (
-    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <circle cx="10" cy="10.5" r="3.4" />
-      <path d="M4.4 24.2c.6-4.2 2.9-6.3 5.6-6.3s5 2.1 5.6 6.3" />
-      <circle cx="22" cy="10.5" r="3.4" />
-      <path d="M16.4 24.2c.6-4.2 2.9-6.3 5.6-6.3s5 2.1 5.6 6.3" />
-      <path d="M13.2 16.6c1.5 1 4.1 1 5.6 0" />
-    </svg>
-  );
-}
-
-function GardenAiIcon() {
-  return (
-    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="M16 27V13.5" />
-      <path d="M16 19.2c-5 0-8-2.7-8-7.2 4.7 0 8 2.3 8 7.2Z" />
-      <path d="M16 15c0-4.8 3.1-7.8 8.2-7.8 0 4.9-2.9 7.8-8.2 7.8Z" />
-      <path d="M11 27h10" />
-      <path d="M25.4 19.4v4M23.4 21.4h4" />
-    </svg>
-  );
-}
-
-function QuickMatchIcon() {
-  return (
-    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <rect x="3.5" y="3.5" width="25" height="25" rx="7.5" />
-      <path d="m10.6 10.6 4.6 4.6m0-4.6-4.6 4.6" />
-      <circle cx="20.8" cy="20.8" r="3.4" />
-      <path d="M10.5 21.4h5M16 10.6h5" opacity=".45" />
-    </svg>
-  );
-}
-
-function PrivateRoomIcon() {
-  return (
-    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <circle cx="11.2" cy="12.8" r="5.6" />
-      <path d="m15.4 17 10.2 10.2" />
-      <path d="m21.2 22.8 2.8-2.8M24.2 25.8l2.4-2.4" />
-    </svg>
-  );
-}
-
 const QUEST_ICONS: Record<string, typeof Trophy> = {
   WIN_ONLINE_1: Trophy,
   HOP_5_PIECES: Target,
   PLAY_3_MATCHES: Swords,
 };
-
-/* ---------- Daily quests (real DB data only) ---------- */
 
 function QuestList({
   quests,
@@ -104,14 +64,21 @@ function QuestList({
           const canClaim = quest.completed && !quest.claimed;
           const shownProgress = Math.min(quest.progress, quest.target);
           return (
-            <li key={quest.id} className={`quest-row${quest.completed ? " is-complete" : ""}${quest.claimed ? " is-claimed" : ""}`}>
+            <li
+              key={quest.id}
+              className={`quest-row${quest.completed ? " is-complete" : ""}${quest.claimed ? " is-claimed" : ""}`}
+            >
               <div className="quest-row__top">
-                <span className="quest-row__icon" aria-hidden="true"><Icon size={15} /></span>
+                <span className="quest-row__icon" aria-hidden="true">
+                  <Icon size={15} />
+                </span>
                 <div className="quest-row__text">
                   <strong>{quest.title}</strong>
                   <small>{quest.description}</small>
                 </div>
-                <span className="quest-row__count tnum">{shownProgress}/{quest.target}</span>
+                <span className="quest-row__count tnum">
+                  {shownProgress}/{quest.target}
+                </span>
               </div>
               <div className="quest-row__bottom">
                 <div
@@ -126,7 +93,9 @@ function QuestList({
                 </div>
                 <div className="quest-rewards tnum">
                   <span className="reward-chip">{quest.xpReward} XP</span>
-                  <span className="reward-chip"><Coins size={10} aria-hidden="true" /> {quest.coinReward}</span>
+                  <span className="reward-chip">
+                    <IconCoin size={11} /> {quest.coinReward}
+                  </span>
                 </div>
                 {canClaim ? (
                   <button
@@ -138,33 +107,49 @@ function QuestList({
                     {claimingId === quest.id ? "Claiming…" : "Claim"}
                   </button>
                 ) : quest.claimed ? (
-                  <span className="claimed-tag"><Check size={12} aria-hidden="true" /> Claimed</span>
+                  <span className="claimed-tag">
+                    <Check size={12} aria-hidden="true" /> Claimed
+                  </span>
                 ) : null}
               </div>
             </li>
           );
         })}
       </ul>
-      {claimError && <p className="claim-error" role="alert">{claimError}</p>}
+      {claimError && (
+        <p className="claim-error" role="alert">
+          {claimError}
+        </p>
+      )}
     </>
   );
 }
 
-/* ---------- Mode dock ---------- */
-
-type ModeKey = "local" | "ai" | "match" | "room";
-
-const MODE_ORDER: Array<{
-  key: Exclude<ModeKey, "ai">;
-  title: string;
-  sub: string;
-  href: string;
-  tone: string;
-  Icon: () => React.JSX.Element;
-}> = [
-  { key: "local", title: "Play Local", sub: "Pass & play", href: "/play?mode=local", tone: "wood", Icon: LocalPlayIcon },
-  { key: "match", title: "Quick Match", sub: "Live online", href: "/play?mode=online&action=match", tone: "cobalt", Icon: QuickMatchIcon },
-  { key: "room", title: "Private Room", sub: "Invite with a code", href: "/play?mode=online", tone: "clay", Icon: PrivateRoomIcon },
+const MODE_ORDER = [
+  {
+    key: "local" as const,
+    title: "Play Local",
+    sub: "Pass & play",
+    href: "/play?mode=local",
+    tone: "wood",
+    Icon: ModeLocalIcon,
+  },
+  {
+    key: "match" as const,
+    title: "Quick Match",
+    sub: "Live online",
+    href: "/play?mode=online&action=match",
+    tone: "cobalt",
+    Icon: ModeQuickMatchIcon,
+  },
+  {
+    key: "room" as const,
+    title: "Private Room",
+    sub: "Invite code",
+    href: "/play?mode=online",
+    tone: "clay",
+    Icon: ModePrivateRoomIcon,
+  },
 ];
 
 function DockTileFace({
@@ -180,7 +165,9 @@ function DockTileFace({
 }) {
   return (
     <span className="dock-tile__face">
-      <span className="dock-tile__icon" aria-hidden="true">{icon}</span>
+      <span className="dock-tile__icon" aria-hidden="true">
+        {icon}
+      </span>
       <span className="dock-tile__copy">
         <strong className="dock-tile__title">{title}</strong>
         <span className="dock-tile__sub">{sub}</span>
@@ -250,13 +237,13 @@ export default function MainMenu() {
         show: { opacity: 1, transition: { duration: 0.15, ease: "easeOut" as const } },
       }
     : {
-        hidden: { opacity: 0, y: 16 },
-        show: { opacity: 1, y: 0, transition: { duration: 0.44, ease: EASE_OUT_EXPO } },
+        hidden: { opacity: 0, y: 14 },
+        show: { opacity: 1, y: 0, transition: { duration: 0.42, ease: EASE_OUT_EXPO } },
       };
 
   const titleReveal = reduced
     ? OPACITY_FADE
-    : { duration: 0.7, ease: EASE_OUT_EXPO, delay: ENTRANCE.title };
+    : { duration: 0.65, ease: EASE_OUT_EXPO, delay: ENTRANCE.title };
   const trayReveal = panelReveal(reduced);
 
   return (
@@ -270,25 +257,31 @@ export default function MainMenu() {
         <MenuGarden onFigurinePoke={() => playChime("poke")} />
       </motion.div>
 
+      <div className="menu-top-scrim" aria-hidden="true" />
+
       <SiteHeader entranceDelay={ENTRANCE.header} />
 
       <section className="menu-editorial" aria-labelledby="menu-title">
         <motion.h1
           id="menu-title"
           className="menu-title"
-          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
+          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
           animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
           transition={titleReveal}
         >
-          TRIAD
+          <TriadWordmark />
         </motion.h1>
         <motion.p
           className="menu-subtitle"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={reduced ? OPACITY_FADE : { duration: 0.55, ease: EASE_OUT_EXPO, delay: ENTRANCE.title + 0.08 }}
+          transition={
+            reduced
+              ? OPACITY_FADE
+              : { duration: 0.5, ease: EASE_OUT_EXPO, delay: ENTRANCE.title + 0.08 }
+          }
         >
-          THE THREE-PIECE TWIST
+          Three pieces · Infinite hops
         </motion.p>
       </section>
 
@@ -302,14 +295,20 @@ export default function MainMenu() {
           setQuestsOpen((value) => !value);
         }}
       >
-        <Target size={15} aria-hidden="true" />
+        <IconQuests size={15} />
         <span>Quests</span>
         {claimable > 0 && <i className="quest-toggle__dot tnum">{claimable}</i>}
       </button>
 
-      <aside id="daily-quests" className={`quest-dock${questsOpen ? " is-open" : ""}`} aria-label="Daily quests">
+      <aside
+        id="daily-quests"
+        className={`quest-dock${questsOpen ? " is-open" : ""}`}
+        aria-label="Daily quests"
+      >
         <div className="quest-dock__head">
-          <span className="quest-dock__title"><Target size={15} aria-hidden="true" /> Daily quests</span>
+          <span className="quest-dock__title">
+            <IconQuests size={16} /> Daily quests
+          </span>
           <button
             type="button"
             className="quest-dock__close"
@@ -341,7 +340,7 @@ export default function MainMenu() {
               exit={trayReveal.exit}
               transition={trayReveal.transition}
             >
-              <span className="ai-tray__label">Garden AI</span>
+              <span className="ai-tray__label">Difficulty</span>
               <div className="ai-tray__chips">
                 {AI_DIFFICULTIES.map((level) => (
                   <Link
@@ -403,9 +402,9 @@ export default function MainMenu() {
               }}
             >
               <DockTileFace
-                title="VS Garden AI"
+                title="VS AI"
                 sub="Solo match"
-                icon={<GardenAiIcon />}
+                icon={<ModeAiIcon />}
                 trailing={
                   <ChevronDown
                     size={16}

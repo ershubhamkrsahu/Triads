@@ -9,12 +9,14 @@ export interface MusicTrack {
   /** Compact label for narrow screens. */
   shortLabel: string;
   mood: MusicMood;
+  /** Tempo in beats per minute for gentle mascot & equalizer sync. */
+  bpm: number;
 }
 
 /**
  * Central registry for Triad's garden soundtrack.
  * The two joyful tracks are the default cycle on the menu and in matches;
- * the calm tracks are earlier additions that remain selectable via Next Track.
+ * the calm tracks remain selectable in the audio popover.
  */
 export const MUSIC_TRACKS: MusicTrack[] = [
   {
@@ -24,6 +26,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
     label: "Garden Bloom — Upbeat",
     shortLabel: "Garden Bloom",
     mood: "joyful",
+    bpm: 122,
   },
   {
     id: "joyful-garden-2",
@@ -32,6 +35,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
     label: "Sunny Hop — Joyful",
     shortLabel: "Sunny Hop",
     mood: "joyful",
+    bpm: 132,
   },
   {
     id: "seven-golden-blooms",
@@ -40,6 +44,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
     label: "Seven Golden Blooms",
     shortLabel: "Seven Blooms",
     mood: "calm",
+    bpm: 84,
   },
   {
     id: "sunlight-on-clay",
@@ -48,6 +53,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
     label: "Sunlight on Clay",
     shortLabel: "Sunlight",
     mood: "calm",
+    bpm: 92,
   },
 ];
 

@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ChevronDown,
-  Coins,
   LogOut,
   Pencil,
   UserRound,
@@ -15,6 +14,7 @@ import {
 } from "lucide-react";
 import MusicPill from "./MusicPill";
 import TriadAvatar from "./TriadAvatar";
+import { IconCoin, TriadCrestIcon } from "./icons/TriadIcons";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useAudio } from "@/providers/AudioProvider";
 import { EASE_OUT_EXPO, OPACITY_FADE, panelReveal, SPRING_TACTILE } from "@/lib/motion";
@@ -42,12 +42,7 @@ function Brand() {
   return (
     <Link className="brand site-brand" href="/" aria-label="Triad home">
       <span className="brand__glyph" aria-hidden="true">
-        <svg viewBox="0 0 44 44" fill="none">
-          <rect x="2" y="2" width="40" height="40" rx="14" fill="#FFFDF8" />
-          <rect x="2.75" y="2.75" width="38.5" height="38.5" rx="13.25" stroke="rgba(92,64,51,0.16)" strokeWidth="1.5" />
-          <path d="M15 15 29 29M29 15 15 29" stroke="#2C7AF6" strokeWidth="4.6" strokeLinecap="round" />
-          <circle cx="22" cy="22" r="11" stroke="#F2687D" strokeWidth="3.2" fill="none" />
-        </svg>
+        <TriadCrestIcon />
       </span>
       <span className="brand__name">Triad</span>
     </Link>
@@ -97,8 +92,11 @@ function AccountCluster() {
         >
           <TriadAvatar username={player.username} image={player.image} size="sm" />
           <span className="account-pill__name">{player.username}</span>
-          <span className="account-pill__coins tnum" aria-label={`${player.coins.toLocaleString("en-US")} coins`}>
-            <Coins size={13} aria-hidden="true" />
+          <span
+            className="account-pill__coins tnum"
+            aria-label={`${player.coins.toLocaleString("en-US")} coins`}
+          >
+            <IconCoin size={13} />
             {player.coins.toLocaleString("en-US")}
           </span>
           <ChevronDown size={14} className="account-pill__chev" aria-hidden="true" />
@@ -119,15 +117,21 @@ function AccountCluster() {
                 <TriadAvatar username={player.username} image={player.image} size="md" />
                 <div className="min-w-0">
                   <strong className="account-popover__name">{player.username}</strong>
-                  <span className="account-popover__meta">
+                  <span className="account-popover__meta tnum">
                     {player.rankLabel} · {player.elo.toLocaleString("en-US")} Elo
                   </span>
                 </div>
               </div>
               <div className="account-popover__stats tnum">
-                <span><strong>{player.coins.toLocaleString("en-US")}</strong> coins</span>
-                <span><strong>Lv. {player.level}</strong></span>
-                <span><strong>{player.winRate}%</strong> win rate</span>
+                <span>
+                  <strong>{player.coins.toLocaleString("en-US")}</strong> coins
+                </span>
+                <span>
+                  <strong>Lv. {player.level}</strong>
+                </span>
+                <span>
+                  <strong>{player.winRate}%</strong> win rate
+                </span>
               </div>
               <div className="account-popover__menu">
                 <button
@@ -156,7 +160,11 @@ function AccountCluster() {
                   aria-checked={!audio.muted}
                   onClick={() => audio.setMuted(!audio.muted)}
                 >
-                  {audio.muted ? <VolumeX size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}
+                  {audio.muted ? (
+                    <VolumeX size={16} aria-hidden="true" />
+                  ) : (
+                    <Volume2 size={16} aria-hidden="true" />
+                  )}
                   <span>Sound</span>
                   <span className={`sound-toggle ${audio.muted ? "" : "is-on"}`} aria-hidden="true">
                     <span />
@@ -185,14 +193,6 @@ function AccountCluster() {
 
   return (
     <div className="account-cluster" ref={menuRef}>
-      <span
-        className="coin-chip tnum"
-        aria-label={`${(player?.coins ?? 250).toLocaleString("en-US")} coins`}
-        title="Your coins"
-      >
-        <Coins size={14} aria-hidden="true" />
-        {(player?.coins ?? 250).toLocaleString("en-US")}
-      </span>
       <motion.button
         type="button"
         className="google-signin"
@@ -225,7 +225,6 @@ export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: numb
           ? "play"
           : null;
 
-  // Global M shortcut keeps header audio and in-game SFX mute in sync.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -244,7 +243,9 @@ export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: numb
       className="site-header"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={reduced ? OPACITY_FADE : { duration: 0.55, ease: EASE_OUT_EXPO, delay: entranceDelay }}
+      transition={
+        reduced ? OPACITY_FADE : { duration: 0.45, ease: EASE_OUT_EXPO, delay: entranceDelay }
+      }
     >
       <div className="site-header__inner">
         <Brand />
