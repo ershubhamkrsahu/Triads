@@ -2,9 +2,8 @@ import type { Transition } from "framer-motion";
 
 /**
  * Shared motion language for Triad.
- * Tactile spring for physical controls, gentle spring for larger surfaces,
- * and one expressive ease-out curve for entrances and camera-like reveals.
- * Only transform, opacity and clip-path should be animated with these.
+ * Follows strict GPU-composited transform & opacity rules, strong ease-out
+ * cubic-bezier(0.23, 1, 0.32, 1), spring tactility, and reduced-motion parity.
  */
 export const SPRING_TACTILE = {
   type: "spring",
@@ -15,26 +14,30 @@ export const SPRING_TACTILE = {
 
 export const SPRING_GENTLE = {
   type: "spring",
-  stiffness: 220,
+  stiffness: 240,
   damping: 26,
   mass: 1,
 } as const satisfies Transition;
 
-export const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
+export const EASE_OUT_EXPO: [number, number, number, number] = [0.23, 1, 0.32, 1];
 
 /** Entrance timeline (seconds) shared by the menu, header and dock. */
 export const ENTRANCE = {
   canvas: 0,
-  title: 0.12,
-  dock: 0.22,
-  dockStagger: 0.05,
-  header: 0.32,
+  title: 0.1,
+  dock: 0.2,
+  dockStagger: 0.045,
+  header: 0.28,
 } as const;
 
-export const OPACITY_FADE: Transition = { duration: 0.15, ease: "easeOut" };
+export const OPACITY_FADE: Transition = { duration: 0.16, ease: "easeOut" };
 
 /** Standard opacity-only fallback used whenever prefers-reduced-motion is set. */
-export function fadeOnly(delay = 0): { initial: { opacity: number }; animate: { opacity: number }; transition: Transition } {
+export function fadeOnly(delay = 0): {
+  initial: { opacity: number };
+  animate: { opacity: number };
+  transition: Transition;
+} {
   return {
     initial: { opacity: 0 },
     animate: { opacity: 1 },
@@ -46,7 +49,7 @@ export function fadeOnly(delay = 0): { initial: { opacity: number }; animate: { 
 export const HOVER_LIFT = { y: -2, scale: 1.015 } as const;
 export const TAP_PRESS = { y: 2, scale: 0.97 } as const;
 
-/** Popover / modal panel rise. */
+/** Popover / modal panel rise (never starts at scale 0). */
 export function panelReveal(reduced: boolean | null): {
   initial: { opacity: number; scale?: number; y?: number };
   animate: { opacity: number; scale?: number; y?: number };
@@ -62,9 +65,9 @@ export function panelReveal(reduced: boolean | null): {
     };
   }
   return {
-    initial: { opacity: 0, scale: 0.96, y: 10 },
+    initial: { opacity: 0, scale: 0.95, y: 8 },
     animate: { opacity: 1, scale: 1, y: 0 },
-    exit: { opacity: 0, scale: 0.98, y: 4 },
-    transition: { duration: 0.16, ease: EASE_OUT_EXPO },
+    exit: { opacity: 0, scale: 0.97, y: 4 },
+    transition: { duration: 0.18, ease: EASE_OUT_EXPO },
   };
 }

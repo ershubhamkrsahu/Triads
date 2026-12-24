@@ -21,7 +21,26 @@ import {
 } from "@/lib/music";
 import { usePlayer } from "@/providers/PlayerProvider";
 
-export type Chime = "place" | "invalid" | "win" | "restart" | "click" | "poke" | "cheer";
+export type Chime =
+  | "place"
+  | "hop"
+  | "invalid"
+  | "win"
+  | "restart"
+  | "click"
+  | "poke"
+  | "cheer"
+  | "threat"
+  | "blocked";
+
+export interface BeatState {
+  active: boolean;
+  bpm: number;
+  /** 0..1 phase within the current beat. */
+  phase: number;
+  /** Smooth 0..1 pulse peaking on each downbeat. */
+  pulse: number;
+}
 
 interface AudioUi {
   currentId: string;
@@ -58,10 +77,12 @@ interface AudioContextValue extends AudioUi {
   setCelebrating: (celebrating: boolean) => void;
   playChime: (kind: Chime) => void;
   unlockAudio: () => void;
+  getBeatState: () => BeatState;
 }
 
 const STORAGE_KEY = "triad-audio-prefs";
 const CROSSFADE_MS = 1200;
+const SEAMLESS_LEAD_SEC = 1.22;
 const DEFAULT_MUSIC_VOLUME = 0.7;
 const DEFAULT_SFX_VOLUME = 0.8;
 
@@ -96,7 +117,9 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const activeRef = useRef(0);
   const rampsRef = useRef<Map<HTMLAudioElement, number>>(new Map());
   const rampTimersRef = useRef<Map<HTMLAudioElement, number>>(new Map());
+  const transitioningDeckRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContextInstance | null>(null);
+  const noiseBufRef = useRef<AudioBuffer | null>(null);
   const wasPlayingHiddenRef = useRef(false);
   const hydratedRef = useRef(false);
   const hadStoredPrefsRef = useRef(false);
@@ -130,7 +153,6 @@ export function AudioProvider({ children }: { children: ReactNode }) {
 
   const targetVolumeFor = useCallback((state: AudioUi) => {
     if (state.muted) return 0;
-    // Victory/rematch celebration gets a +10% boost, capped at full volume.
     const base = state.musicVolume;
     return clamp01(state.celebrating ? Math.min(1, base * 1.1) : base);
   }, []);
@@ -151,8 +173,18 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /**
+   * Equal-power ramp: sin(p * PI/2) for fade-in and cos(p * PI/2) for fade-out
+   * keep summed perceptual energy flat across the 1.2s crossfade.
+   */
   const fadeAudio = useCallback(
-    (el: HTMLAudioElement | null, to: number, ms: number, onDone?: () => void) => {
+    (
+      el: HTMLAudioElement | null,
+      to: number,
+      ms: number,
+      curve: "in" | "out" | "linear" = "linear",
+      onDone?: () => void
+    ) => {
       if (!el) return;
       cancelRamp(el);
       const target = clamp01(to);
@@ -179,8 +211,15 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       const step = (now: number) => {
         if (finished) return;
         const progress = Math.min(1, (now - startedAt) / ms);
-        const eased = progress < 0.5 ? 2 * progress * progress : 1 - (-2 * progress + 2) ** 2 / 2;
-        el.volume = clamp01(start + (target - start) * eased);
+        let weight = progress;
+        if (curve === "in") {
+          weight = Math.sin(progress * Math.PI * 0.5);
+        } else if (curve === "out") {
+          weight = 1 - Math.cos(progress * Math.PI * 0.5);
+        } else {
+          weight = progress < 0.5 ? 2 * progress * progress : 1 - (-2 * progress + 2) ** 2 / 2;
+        }
+        el.volume = clamp01(start + (target - start) * weight);
         if (progress < 1) {
           rampsRef.current.set(el, requestAnimationFrame(step));
         } else {
@@ -188,8 +227,6 @@ export function AudioProvider({ children }: { children: ReactNode }) {
         }
       };
       rampsRef.current.set(el, requestAnimationFrame(step));
-      // Wall-clock fallback: rAF pauses in hidden tabs and can stall under heavy
-      // WebGL load, so the ramp must still land on time even without frames.
       rampTimersRef.current.set(
         el,
         window.setTimeout(() => {
@@ -219,10 +256,12 @@ export function AudioProvider({ children }: { children: ReactNode }) {
 
       cancelRamp(outgoing);
       cancelRamp(incoming);
+      transitioningDeckRef.current = null;
       incoming.pause();
-      incoming.preload = "metadata";
+      incoming.preload = "auto";
       incoming.dataset.trackId = track.id;
-      if (incoming.src !== new URL(track.src, window.location.href).href) {
+      const absoluteSrc = new URL(track.src, window.location.href).href;
+      if (incoming.src !== absoluteSrc) {
         incoming.src = track.src;
         incoming.load();
       }
@@ -256,7 +295,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
             if (duration <= 0) {
               incoming.volume = target;
             } else {
-              fadeAudio(incoming, target, duration);
+              fadeAudio(incoming, target, duration, "in");
             }
           })
           .catch(() => {
@@ -267,7 +306,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
 
       if (outgoing && outgoing.dataset.trackId) {
         if (!outgoing.paused && duration > 0) {
-          fadeAudio(outgoing, 0, duration, () => {
+          fadeAudio(outgoing, 0, duration, "out", () => {
             outgoing.pause();
             outgoing.currentTime = 0;
           });
@@ -296,7 +335,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     result
       .then(() => {
         applyUi({ playing: true, unlocked: true }, { persist: false });
-        fadeAudio(el, targetVolume(), 220);
+        fadeAudio(el, targetVolume(), 240, "in");
       })
       .catch(() => {
         applyUi({ playing: false }, { persist: false });
@@ -306,7 +345,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const pauseActive = useCallback(() => {
     const el = decksRef.current[activeRef.current];
     if (el) {
-      fadeAudio(el, 0, 180, () => {
+      fadeAudio(el, 0, 180, "out", () => {
         el.pause();
       });
     }
@@ -326,7 +365,6 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     }
   }, [markUnlocked, resumeActive]);
 
-  // Hydrate persisted preferences after mount (keeps SSR markup deterministic).
   useEffect(() => {
     queueMicrotask(() => {
       let stored: Partial<StoredPrefs> | null = null;
@@ -355,7 +393,6 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     });
   }, [loadTrackIntoDeck]);
 
-  // Adopt/push soundEnabled with the player's persisted Google profile.
   useEffect(() => {
     if (!ui.hydrated || !player) return;
     if (syncedPlayerRef.current === player.id) return;
@@ -370,11 +407,9 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     } else if ((!uiRef.current.muted) !== player.soundEnabled) {
       void patchPreferences({ soundEnabled: !uiRef.current.muted });
     }
-    // Only re-run when the signed-in/guest identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [player?.id, ui.hydrated]);
 
-  // Unlock on the first pointer/touch/key interaction (iOS + Android autoplay policy).
   useEffect(() => {
     if (ui.unlocked) return;
     const onGesture = () => {
@@ -390,7 +425,6 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     };
   }, [ui.unlocked, unlockAudio]);
 
-  // Pause & fade out when the tab is hidden / phone locked, then resume on return.
   useEffect(() => {
     const onVisibility = () => {
       const el = decksRef.current[activeRef.current];
@@ -398,7 +432,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
         const wasPlaying = Boolean(el && !el.paused) || uiRef.current.playing;
         wasPlayingHiddenRef.current = wasPlaying;
         if (el && !el.paused) {
-          fadeAudio(el, 0, 260, () => {
+          fadeAudio(el, 0, 260, "out", () => {
             el.pause();
           });
         }
@@ -412,38 +446,47 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [applyUi, fadeAudio, resumeActive]);
 
-  // Auto-advance when a track finishes. Joyful tracks cycle with each other;
-  // other tracks cycle through the full registry so every track is reachable.
+  const advanceGapless = useCallback(() => {
+    const state = uiRef.current;
+    const current = getTrack(state.currentId);
+    const next = state.locked
+      ? current
+      : current.mood === "joyful"
+        ? nextJoyfulTrack(current.id)
+        : nextAnyTrack(current.id);
+    playTrack(next, { duration: CROSSFADE_MS });
+  }, [playTrack]);
+
+  // Seamless gapless pre-roll crossfade before MP3 end + fallback on ended.
   useEffect(() => {
     const decks = decksRef.current;
-    const handlers: Array<[HTMLAudioElement, () => void]> = [];
+    const cleanups: Array<() => void> = [];
     decks.forEach((el, index) => {
       if (!el) return;
-      const onEnded = () => {
+      const onTimeUpdate = () => {
         if (activeRef.current !== index) return;
-        const state = uiRef.current;
-        if (state.locked) {
-          el.currentTime = 0;
-          void el.play().catch(() => undefined);
-          return;
-        }
-        const current = getTrack(state.currentId);
-        const next =
-          current.mood === "joyful" ? nextJoyfulTrack(current.id) : nextAnyTrack(current.id);
-        if (next.id === current.id) {
-          el.currentTime = 0;
-          void el.play().catch(() => undefined);
-        } else {
-          playTrack(next, { duration: CROSSFADE_MS });
+        if (transitioningDeckRef.current === el) return;
+        if (!Number.isFinite(el.duration) || el.duration <= 4) return;
+        if (el.currentTime >= el.duration - SEAMLESS_LEAD_SEC) {
+          transitioningDeckRef.current = el;
+          advanceGapless();
         }
       };
+      const onEnded = () => {
+        if (activeRef.current !== index) return;
+        if (transitioningDeckRef.current === el) return;
+        transitioningDeckRef.current = el;
+        advanceGapless();
+      };
+      el.addEventListener("timeupdate", onTimeUpdate);
       el.addEventListener("ended", onEnded);
-      handlers.push([el, onEnded]);
+      cleanups.push(() => {
+        el.removeEventListener("timeupdate", onTimeUpdate);
+        el.removeEventListener("ended", onEnded);
+      });
     });
-    return () => {
-      for (const [el, handler] of handlers) el.removeEventListener("ended", handler);
-    };
-  }, [playTrack]);
+    return () => cleanups.forEach((fn) => fn());
+  }, [advanceGapless]);
 
   // Main Menu (/) and active gameplay (/play) default to cycling the joyful tracks.
   useEffect(() => {
@@ -457,7 +500,6 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     queueMicrotask(() => {
       if (state.unlocked) playTrack(target, { duration: 900 });
       else {
-        // Select the joyful default without forcing playback before a gesture.
         const nextState = { ...uiRef.current, currentId: target.id };
         uiRef.current = nextState;
         setUi((prev) => ({ ...prev, currentId: target.id }));
@@ -536,7 +578,6 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const setCelebrating = useCallback(
     (celebrating: boolean) => {
       if (uiRef.current.celebrating === celebrating) return;
-      // Celebration boost is a runtime state; don't persist it.
       uiRef.current = { ...uiRef.current, celebrating };
       setUi((prev) => ({ ...prev, celebrating }));
       const el = decksRef.current[activeRef.current];
@@ -545,79 +586,162 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     [fadeAudio, targetVolumeFor]
   );
 
-  const playChime = useCallback((kind: Chime) => {
-    const state = uiRef.current;
-    if (state.muted || state.sfxVolume <= 0 || typeof window === "undefined") return;
-    try {
-      const Ctor =
-        window.AudioContext ??
-        (window as typeof window & { webkitAudioContext?: AudioContextType }).webkitAudioContext;
-      if (!Ctor) return;
-      if (!audioCtxRef.current) audioCtxRef.current = new Ctor();
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") void ctx.resume();
-      const volumeScale = state.sfxVolume;
-      const start = ctx.currentTime + 0.01;
-      const notes: Array<[number, number, number, OscillatorType, number]> =
-        kind === "win"
-          ? [
-              [523.25, 0, 0.18, "sine", 0.055],
-              [659.25, 0.11, 0.18, "sine", 0.055],
-              [783.99, 0.22, 0.2, "sine", 0.055],
-              [1046.5, 0.34, 0.34, "sine", 0.05],
-            ]
-          : kind === "invalid"
-            ? [
-                [164.8, 0, 0.16, "triangle", 0.05],
-                [138.6, 0.09, 0.18, "triangle", 0.045],
-              ]
-            : kind === "restart"
-              ? [
-                  [392, 0, 0.1, "sine", 0.04],
-                  [523.25, 0.07, 0.14, "sine", 0.045],
-                ]
-              : kind === "click"
-                ? [
-                    [740, 0, 0.045, "sine", 0.022],
-                    [1180, 0.012, 0.05, "triangle", 0.012],
-                  ]
-                : kind === "poke"
-                  ? [
-                      // Gentle toy squeak: two quick soft notes.
-                      [880, 0, 0.07, "triangle", 0.05],
-                      [1244.5, 0.05, 0.1, "sine", 0.038],
-                    ]
-                  : kind === "cheer"
-                    ? [
-                        [659.25, 0, 0.12, "sine", 0.04],
-                        [880, 0.07, 0.12, "sine", 0.04],
-                        [1046.5, 0.14, 0.2, "sine", 0.042],
-                      ]
-                : [
-                    // Ceramic tap on landing, then the soft placement pop.
-                    [2093, 0, 0.045, "sine", 0.02],
-                    [587.33, 0.01, 0.1, "sine", 0.045],
-                    [880, 0.07, 0.14, "sine", 0.035],
-                  ];
-      for (const [freq, offset, dur, wave, peak] of notes) {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = wave;
-        osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.0001, start + offset);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * volumeScale), start + offset + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + dur);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(start + offset);
-        osc.stop(start + offset + dur + 0.03);
+  /** Shared filtered noise burst helper for crisp ceramic clinks & warm swooshes. */
+  const triggerNoise = useCallback(
+    (
+      ctx: AudioContextInstance,
+      start: number,
+      dur: number,
+      freqStart: number,
+      freqEnd: number,
+      q: number,
+      gainPeak: number
+    ) => {
+      if (!noiseBufRef.current) {
+        const len = Math.floor(ctx.sampleRate * 0.3);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+        noiseBufRef.current = buf;
       }
-    } catch {
-      // Audio is optional; ignore unavailable contexts.
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBufRef.current;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.Q.setValueAtTime(q, start);
+      filter.frequency.setValueAtTime(freqStart, start);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(80, freqEnd), start + dur);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainPeak), start + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(start);
+      src.stop(start + dur + 0.02);
+    },
+    []
+  );
+
+  const playChime = useCallback(
+    (kind: Chime) => {
+      const state = uiRef.current;
+      if (state.muted || state.sfxVolume <= 0 || typeof window === "undefined") return;
+      try {
+        const Ctor =
+          window.AudioContext ??
+          (window as typeof window & { webkitAudioContext?: AudioContextType }).webkitAudioContext;
+        if (!Ctor) return;
+        if (!audioCtxRef.current) audioCtxRef.current = new Ctor();
+        const ctx = audioCtxRef.current;
+        if (ctx.state === "suspended") void ctx.resume();
+        const volumeScale = state.sfxVolume;
+        const start = ctx.currentTime + 0.008;
+
+        // Subtle pitch variation prevents ear fatigue on repeated placement/hop moves.
+        const jitter = kind === "place" || kind === "hop" ? 0.985 + Math.random() * 0.03 : 1;
+
+        const playTone = (
+          freq: number,
+          offset: number,
+          dur: number,
+          wave: OscillatorType,
+          peak: number,
+          endFreq?: number
+        ) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = wave;
+          osc.frequency.setValueAtTime(freq * jitter, start + offset);
+          if (endFreq) {
+            osc.frequency.exponentialRampToValueAtTime(endFreq * jitter, start + offset + dur);
+          }
+          gain.gain.setValueAtTime(0.0001, start + offset);
+          gain.gain.exponentialRampToValueAtTime(
+            Math.max(0.0002, peak * volumeScale),
+            start + offset + 0.016
+          );
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(start + offset);
+          osc.stop(start + offset + dur + 0.03);
+        };
+
+        if (kind === "win") {
+          // Playful marimba victory arpeggio with harmonic glock overtone
+          const arpeggio: Array<[number, number, number]> = [
+            [523.25, 0, 0.22],
+            [659.25, 0.09, 0.22],
+            [783.99, 0.18, 0.24],
+            [1046.5, 0.28, 0.38],
+            [1318.51, 0.39, 0.44],
+          ];
+          for (const [f, off, dur] of arpeggio) {
+            playTone(f, off, dur, "sine", 0.055);
+            playTone(f * 2, off, dur * 0.55, "triangle", 0.016);
+          }
+        } else if (kind === "hop") {
+          // Warm wooden air swoosh followed by cushioned stoneware landing thud + tone
+          triggerNoise(ctx, start, 0.14, 380, 920, 2.2, 0.038 * volumeScale);
+          playTone(230, 0.08, 0.11, "sine", 0.055, 130);
+          playTone(1760, 0.09, 0.045, "sine", 0.018);
+          playTone(698.46, 0.1, 0.14, "sine", 0.038);
+        } else if (kind === "place") {
+          // Crisp stoneware clink + warm porcelain resonance
+          triggerNoise(ctx, start, 0.04, 2400, 1400, 4.5, 0.025 * volumeScale);
+          playTone(2180, 0, 0.045, "sine", 0.022);
+          playTone(587.33, 0.008, 0.11, "sine", 0.046);
+          playTone(880, 0.06, 0.15, "sine", 0.032);
+        } else if (kind === "threat") {
+          // Delicate harmonic bell warning
+          playTone(587.33, 0, 0.18, "sine", 0.034);
+          playTone(830.61, 0.08, 0.24, "triangle", 0.026);
+        } else if (kind === "blocked") {
+          // Relieved major resolving chime
+          playTone(698.46, 0, 0.12, "sine", 0.036);
+          playTone(1046.5, 0.07, 0.2, "sine", 0.038);
+        } else if (kind === "invalid") {
+          playTone(174.6, 0, 0.14, "triangle", 0.048, 138);
+          playTone(146.8, 0.08, 0.16, "triangle", 0.04, 118);
+        } else if (kind === "restart") {
+          playTone(392, 0, 0.11, "sine", 0.04);
+          playTone(493.88, 0.05, 0.12, "sine", 0.038);
+          playTone(587.33, 0.1, 0.16, "sine", 0.042);
+        } else if (kind === "click") {
+          triggerNoise(ctx, start, 0.022, 1900, 1200, 4, 0.015 * volumeScale);
+          playTone(760, 0, 0.042, "sine", 0.02);
+        } else if (kind === "poke") {
+          // Soft clay squeak-pop
+          playTone(740, 0, 0.075, "triangle", 0.045, 1120);
+          playTone(1318.5, 0.055, 0.095, "sine", 0.034);
+        } else if (kind === "cheer") {
+          playTone(659.25, 0, 0.12, "sine", 0.04);
+          playTone(880, 0.07, 0.12, "sine", 0.04);
+          playTone(1046.5, 0.14, 0.2, "sine", 0.042);
+        }
+      } catch {
+        // Audio is optional; ignore unavailable contexts.
+      }
+    },
+    [triggerNoise]
+  );
+
+  const getBeatState = useCallback((): BeatState => {
+    const state = uiRef.current;
+    const track = getTrack(state.currentId);
+    const el = decksRef.current[activeRef.current];
+    if (!state.playing || state.muted || !el || el.paused) {
+      return { active: false, bpm: track.bpm, phase: 0, pulse: 0 };
     }
+    const beatsPerSec = track.bpm / 60;
+    const raw = (el.currentTime || 0) * beatsPerSec;
+    const phase = raw - Math.floor(raw);
+    const pulse = Math.pow(Math.max(0, Math.cos(phase * Math.PI * 2) * 0.5 + 0.5), 2);
+    return { active: true, bpm: track.bpm, phase, pulse };
   }, []);
 
-  // Clean up animation frames and fallback timers on unmount.
   useEffect(() => {
     const ramps = rampsRef.current;
     const timers = rampTimersRef.current;
@@ -648,6 +772,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       setCelebrating,
       playChime,
       unlockAudio,
+      getBeatState,
     }),
     [
       ui,
@@ -663,6 +788,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       setCelebrating,
       playChime,
       unlockAudio,
+      getBeatState,
     ]
   );
 
