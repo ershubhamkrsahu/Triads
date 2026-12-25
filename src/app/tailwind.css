@@ -6,20 +6,22 @@
 @import "tailwindcss/utilities.css";
 
 @theme {
-  --font-display: var(--font-fredoka), "Fredoka", ui-rounded, system-ui, sans-serif;
-  --font-body: var(--font-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: var(--font-fraunces), "Fraunces", Georgia, serif;
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-body: var(--font-sans);
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
   --color-ivory: #faf8f3;
-  --color-walnut: #5c4033;
+  --color-walnut: #5e3b28;
   --color-walnut-deep: #3f2b22;
   --color-sage: #6b9e78;
-  --color-cobalt: #2b7fff;
-  --color-coral: #ff5c8d;
+  --color-cobalt: #2874f0;
+  --color-coral: #f05d74;
   --color-gold: #e2a43b;
   --color-ink: #3b2a21;
-  --color-ink-soft: #74604f;
-  --color-ink-mute: #9a8879;
-  --color-triad-blue: #2b7fff;
-  --color-triad-pink: #ff5c8d;
+  --color-ink-soft: #6f5b4b;
+  --color-ink-mute: #948273;
+  --color-triad-blue: #2874f0;
+  --color-triad-pink: #f05d74;
   --color-triad-green: #6b9e78;
   --color-triad-gold: #e2a43b;
 }
