@@ -22,7 +22,6 @@ export interface LeaderboardEntry {
   wins: number;
   losses: number;
   draws: number;
-  favoritePiece: string;
   region: string;
   rankTier: string;
   rankLabel: string;
@@ -44,7 +43,6 @@ const userSelect = {
   wins: true,
   losses: true,
   draws: true,
-  favoritePiece: true,
   region: true,
   isGuest: true,
   xp: true,
@@ -73,7 +71,6 @@ function toEntry(
     wins: user.wins,
     losses: user.losses,
     draws: user.draws,
-    favoritePiece: user.favoritePiece,
     region: user.region,
     rankTier: tierForElo(user.elo),
     rankLabel: rankDisplay(user.elo),
@@ -98,7 +95,6 @@ export async function getLeaderboard(options: {
     wins: number;
     losses: number;
     draws: number;
-    favoritePiece: string;
     region: string;
     xp: number;
     createdAt: Date | string;
@@ -209,7 +205,6 @@ export async function getLeaderboard(options: {
         wins: viewer.wins,
         losses: viewer.losses,
         draws: viewer.draws,
-        favoritePiece: viewer.favoritePiece,
         region: viewer.region,
         isGuest: viewer.isGuest,
         xp: viewer.xp,

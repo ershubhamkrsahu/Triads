@@ -535,7 +535,7 @@ function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
     ctx.beginPath();
     ctx.ellipse(112, 86, 52, 28, -0.35, 0, Math.PI * 2);
     ctx.fill();
-    ctx.font = '700 112px "Fraunces", Georgia, serif';
+    ctx.font = '400 104px "Darumadrop One", "Mochiy Pop One", sans-serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#ffffff";
@@ -583,7 +583,7 @@ function makeEmoteTexture(kind: MicroEmoteKind): THREE.CanvasTexture {
     ctx.font =
       kind === "zzz"
         ? '700 42px "Plus Jakarta Sans", sans-serif'
-        : '800 66px "Fraunces", Georgia, serif';
+        : '400 64px "Darumadrop One", "Mochiy Pop One", sans-serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = spec.fg;

@@ -5,11 +5,12 @@
 @import "tailwindcss/theme.css";
 @import "tailwindcss/utilities.css";
 
-@theme {
-  --font-display: var(--font-fraunces), "Fraunces", Georgia, serif;
-  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-body: var(--font-sans);
-  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+@theme inline {
+  --font-title: var(--font-title), ui-rounded, cursive, sans-serif;
+  --font-display: var(--font-display), ui-rounded, system-ui, sans-serif;
+  --font-sans: var(--font-sans), system-ui, sans-serif;
+  --font-body: var(--font-sans), system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, monospace;
   --color-ivory: #faf8f3;
   --color-walnut: #5e3b28;
   --color-walnut-deep: #3f2b22;

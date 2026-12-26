@@ -1,5 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import {
+  Darumadrop_One,
+  JetBrains_Mono,
+  Mochiy_Pop_One,
+  Plus_Jakarta_Sans,
+} from "next/font/google";
 import "./globals.css";
 import "./site.css";
 import "./tailwind.css";
@@ -9,25 +14,31 @@ import PlayerModals from "@/components/PlayerModals";
 import CookieNotice from "@/components/CookieNotice";
 import { getSiteUrl } from "@/lib/site-url";
 
-const fraunces = Fraunces({
+const darumadropOne = Darumadrop_One({
   subsets: ["latin"],
-  weight: "variable",
-  axes: ["SOFT", "WONK"],
-  variable: "--font-fraunces",
+  weight: "400",
+  variable: "--font-title",
   display: "swap",
 });
 
-const jakarta = Plus_Jakarta_Sans({
+const mochiyPopOne = Mochiy_Pop_One({
+  subsets: ["latin"],
+  weight: "400",
+  variable: "--font-display",
+  display: "swap",
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
   weight: ["500", "600", "700"],
-  variable: "--font-jakarta",
+  variable: "--font-sans",
   display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["500", "600"],
-  variable: "--font-jetbrains",
+  variable: "--font-mono",
   display: "swap",
 });
 
@@ -66,11 +77,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      className={`${fraunces.variable} ${jakarta.variable} ${jetbrainsMono.variable}`}
-    >
-      <body>
+    <html lang="en">
+      <body
+        className={`${darumadropOne.variable} ${mochiyPopOne.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+      >
         <PlayerProvider>
           <AudioProvider>
             {children}

@@ -11,7 +11,7 @@
   --paper: #fffdf7;
   --walnut: #5e3b28;
   --walnut-deep: #3f2b22;
-  --walnut-extrude: #4e3426;
+  --walnut-extrude: #523626;
   --walnut-soft: #8a6b58;
   --ink: #3b2a21;
   --ink-soft: #6f5b4b;
@@ -47,12 +47,6 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
-  /* 3-Font Studio System (wired via next/font in layout.tsx) */
-  --font-display: var(--font-fraunces), "Fraunces", Georgia, serif;
-  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-body: var(--font-sans);
-  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
-
   /* Legacy aliases */
   --ink-mute-legacy: #948273;
   --glass: rgba(255, 253, 248, 0.86);
@@ -80,7 +74,7 @@ body {
   max-width: 100%;
   background: var(--ivory);
   color: var(--ink);
-  font-family: var(--font-sans);
+  font-family: var(--font-sans), system-ui, sans-serif;
   font-weight: 500;
   line-height: 1.48;
   -webkit-font-smoothing: antialiased;
@@ -89,7 +83,20 @@ body {
 }
 
 body {
+  --font-body: var(--font-sans), system-ui, sans-serif;
   overflow-x: clip;
+}
+
+.font-title {
+  font-family: var(--font-title), ui-rounded, cursive, sans-serif;
+  font-weight: 400;
+  line-height: 1.08;
+}
+
+.font-display {
+  font-family: var(--font-display), ui-rounded, system-ui, sans-serif;
+  font-weight: 400;
+  line-height: 1.15;
 }
 
 h1,
@@ -99,11 +106,10 @@ h4,
 h5,
 h6 {
   margin: 0;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-  line-height: 1.08;
-  letter-spacing: -0.02em;
+  font-family: var(--font-display), ui-rounded, system-ui, sans-serif;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
   color: var(--walnut-deep);
 }
 

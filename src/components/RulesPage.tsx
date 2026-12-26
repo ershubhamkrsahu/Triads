@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Play } from "lucide-react";
@@ -73,31 +73,37 @@ export default function RulesPage() {
             {STEPS.map((item, index) => {
               const selected = index === active;
               return (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="tab"
-                  id={`rule-tab-${item.key}`}
-                  aria-selected={selected}
-                  aria-controls="rule-stage-panel"
-                  tabIndex={selected ? 0 : -1}
-                  className={`rule-tab${selected ? " is-active" : ""}`}
-                  onClick={() => setActive(index)}
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowRight") go(index + 1);
-                    if (event.key === "ArrowLeft") go(index - 1);
-                  }}
-                >
-                  {selected && (
-                    <motion.span
-                      className="rule-tab__pill"
-                      layoutId="rule-step-pill"
-                      transition={reduced ? { duration: 0 } : SPRING_TACTILE}
-                    />
+                <Fragment key={item.key}>
+                  {index > 0 && (
+                    <span className="toggle-slash" aria-hidden="true">
+                      /
+                    </span>
                   )}
-                  <span className="rule-tab__num tnum">{index + 1}</span>
-                  <span className="rule-tab__title">{item.nav}</span>
-                </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`rule-tab-${item.key}`}
+                    aria-selected={selected}
+                    aria-controls="rule-stage-panel"
+                    tabIndex={selected ? 0 : -1}
+                    className={`rule-tab${selected ? " is-active" : ""}`}
+                    onClick={() => setActive(index)}
+                    onKeyDown={(event) => {
+                      if (event.key === "ArrowRight") go(index + 1);
+                      if (event.key === "ArrowLeft") go(index - 1);
+                    }}
+                  >
+                    {selected && (
+                      <motion.span
+                        className="rule-tab__pill"
+                        layoutId="rule-step-pill"
+                        transition={reduced ? { duration: 0 } : SPRING_TACTILE}
+                      />
+                    )}
+                    <span className="rule-tab__num tnum">{index + 1}</span>
+                    <span className="rule-tab__title">{item.nav}</span>
+                  </button>
+                </Fragment>
               );
             })}
           </div>
@@ -120,7 +126,12 @@ export default function RulesPage() {
                 </div>
 
                 <div className="rules-editorial-panel__copy">
-                  <span className="eyebrow">Step {active + 1} of 3</span>
+                  <div className="rule-step-kicker">
+                    <span className="rule-step-num font-title tnum" aria-hidden="true">
+                      0{active + 1}
+                    </span>
+                    <span className="eyebrow">Step {active + 1} of 3</span>
+                  </div>
                   <h2>{step.title}</h2>
                   <p>{step.sentence}</p>
 

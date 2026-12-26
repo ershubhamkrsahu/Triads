@@ -32,26 +32,81 @@ export default function OnlinePanel({ online }: Props) {
           ? "Connected"
           : "Idle";
 
+  if (snapshot && snapshot.matched) {
+    return (
+      <div className="online-bar-wrap" aria-label="Online room">
+        <div className="online-bar-pill">
+          <span className={`conn-badge conn-badge--${connection}`}>{connectionLabel}</span>
+          <strong className="room-code--pill tnum">{snapshot.code}</strong>
+          <span className="online-bar-sep" aria-hidden="true" />
+          <motion.button
+            type="button"
+            className="online-bar-btn"
+            aria-label="Copy invite link"
+            onClick={() => void online.copyInvite()}
+            whileHover={lift}
+            whileTap={press}
+            transition={spring}
+          >
+            {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </motion.button>
+          {(snapshot.state.winner || snapshot.state.draw) && (
+            <motion.button
+              type="button"
+              className="online-bar-btn online-bar-btn--primary"
+              onClick={() => void online.voteRematch()}
+              whileHover={lift}
+              whileTap={press}
+              transition={spring}
+            >
+              {online.seat !== null && snapshot.rematchVotes.includes(online.seat)
+                ? "Waiting…"
+                : "Rematch"}
+            </motion.button>
+          )}
+          <button
+            type="button"
+            className="online-bar-btn online-bar-btn--leave"
+            aria-label="Leave room"
+            onClick={() => void online.leave()}
+          >
+            Leave
+          </button>
+        </div>
+        {error && (
+          <p className="online-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <section className="online-panel hud-card" aria-label="Play online">
       <div className="online-panel__head">
         <span className="online-panel__title">
           <Radio size={14} aria-hidden="true" /> Play online
         </span>
-        <span className={`conn-badge conn-badge--${connection}`}>{connectionLabel}</span>
+        {snapshot ? (
+          <button type="button" className="link-button" onClick={() => void online.cancelMatch()}>
+            Cancel
+          </button>
+        ) : (
+          <span className={`conn-badge conn-badge--${connection}`}>{connectionLabel}</span>
+        )}
       </div>
 
       {!snapshot && (
         <div className="online-panel__setup">
-          <label className="field-label" htmlFor="triad-name">
-            Your name at the table
-          </label>
           <input
             id="triad-name"
             className="text-input"
+            aria-label="Your name"
             value={online.identity.name}
             maxLength={18}
-            placeholder="Your name"
+            placeholder="Your display name"
             onChange={(e) => online.setName(e.target.value)}
           />
 
@@ -74,7 +129,7 @@ export default function OnlinePanel({ online }: Props) {
           )}
 
           <div className="online-divider" aria-hidden="true">
-            <span>or play with a friend</span>
+            <span>or with a friend</span>
           </div>
 
           <div className="online-pair">
@@ -126,9 +181,8 @@ export default function OnlinePanel({ online }: Props) {
 
       {snapshot && !snapshot.matched && (
         <div className="room-waiting">
-          <span className="room-label">Room code</span>
           <div className="room-code tnum">{snapshot.code.split("").join(" ")}</div>
-          <p className="room-hint">Share this code or the invite link. Your friend joins as Player O.</p>
+          <p className="room-hint">Share this code or invite link. Friend joins as O.</p>
           <motion.button
             type="button"
             className="online-btn online-btn--primary"
@@ -145,48 +199,6 @@ export default function OnlinePanel({ online }: Props) {
             <span>.</span>
             <span>.</span>
           </div>
-          <button type="button" className="link-button" onClick={() => void online.cancelMatch()}>
-            Cancel room
-          </button>
-        </div>
-      )}
-
-      {snapshot && snapshot.matched && (
-        <div className="room-connected">
-          <div className="room-code-row">
-            <span className="room-label">Room</span>
-            <strong className="room-code--small tnum">{snapshot.code}</strong>
-          </div>
-          <div className="online-pair">
-            <motion.button
-              type="button"
-              className="online-btn"
-              onClick={() => void online.copyInvite()}
-              whileHover={lift}
-              whileTap={press}
-              transition={spring}
-            >
-              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-              {copied ? "Link copied!" : "Copy invite link"}
-            </motion.button>
-            {(snapshot.state.winner || snapshot.state.draw) && (
-              <motion.button
-                type="button"
-                className="online-btn online-btn--primary"
-                onClick={() => void online.voteRematch()}
-                whileHover={lift}
-                whileTap={press}
-                transition={spring}
-              >
-                {online.seat !== null && snapshot.rematchVotes.includes(online.seat)
-                  ? "Waiting for opponent…"
-                  : "Vote rematch"}
-              </motion.button>
-            )}
-          </div>
-          <button type="button" className="link-button link-button--danger" onClick={() => void online.leave()}>
-            Leave room
-          </button>
         </div>
       )}
 

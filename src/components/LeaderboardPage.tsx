@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import {
@@ -15,11 +15,7 @@ import {
 } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
 import TriadAvatar from "@/components/TriadAvatar";
-import {
-  IconPlusToken,
-  IconRingToken,
-  LeaderboardEmptyCrest,
-} from "@/components/icons/TriadIcons";
+import { LeaderboardEmptyCrest } from "@/components/icons/TriadIcons";
 import { usePlayer } from "@/hooks/usePlayer";
 import { formatNumber, nextRankProgress } from "@/lib/ranks";
 import { EASE_OUT_EXPO } from "@/lib/motion";
@@ -42,7 +38,6 @@ interface Entry {
   wins: number;
   losses: number;
   draws: number;
-  favoritePiece: string;
   region: string;
   rankTier: string;
   rankLabel: string;
@@ -205,7 +200,6 @@ export default function LeaderboardPage() {
           wins: player.wins,
           losses: player.losses,
           draws: player.draws,
-          favoritePiece: player.favoritePiece,
           region: player.region,
           rankTier: player.rankTier,
           rankLabel: player.rankLabel,
@@ -241,23 +235,29 @@ export default function LeaderboardPage() {
 
           <div className="lb-controls" aria-label="Leaderboard filters">
             <div className="lb-filters" role="group" aria-label="Scope">
-              {SCOPES.map((item) => {
+              {SCOPES.map((item, index) => {
                 const Icon = item.icon;
                 const selected = timeframe === "season" && scope === item.id;
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`lb-filter${selected ? " is-active" : ""}`}
-                    aria-pressed={selected}
-                    onClick={() => {
-                      setScope(item.id);
-                      setTimeframe("season");
-                    }}
-                  >
-                    <Icon size={14} aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </button>
+                  <Fragment key={item.id}>
+                    {index > 0 && (
+                      <span className="toggle-slash" aria-hidden="true">
+                        /
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className={`lb-filter${selected ? " is-active" : ""}`}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setScope(item.id);
+                        setTimeframe("season");
+                      }}
+                    >
+                      <Icon size={14} aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </button>
+                  </Fragment>
                 );
               })}
             </div>
@@ -273,6 +273,9 @@ export default function LeaderboardPage() {
                 <Flame size={14} aria-hidden="true" />
                 <span>All-Time Peak</span>
               </button>
+              <span className="toggle-slash" aria-hidden="true">
+                /
+              </span>
               <label className="lb-select">
                 <Sparkles size={14} aria-hidden="true" />
                 <select
@@ -375,9 +378,6 @@ export default function LeaderboardPage() {
                         <th scope="col" className="lb-col-extra">
                           Matches
                         </th>
-                        <th scope="col" className="lb-col-extra">
-                          Piece
-                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -417,19 +417,6 @@ export default function LeaderboardPage() {
                                 <span className="lb-wr-sub tnum">{entry.matches}G</span>
                               </td>
                               <td className="lb-col-extra tnum">{entry.matches}</td>
-                              <td className="lb-col-extra">
-                                <span
-                                  className={`lb-piece lb-piece--${entry.favoritePiece === "O" ? "o" : "x"}`}
-                                  title={`Favorite piece: ${entry.favoritePiece === "O" ? "O" : "X"}`}
-                                  aria-label={`Favorite piece ${entry.favoritePiece}`}
-                                >
-                                  {entry.favoritePiece === "O" ? (
-                                    <IconRingToken />
-                                  ) : (
-                                    <IconPlusToken />
-                                  )}
-                                </span>
-                              </td>
                             </tr>
                           ))}
                     </tbody>

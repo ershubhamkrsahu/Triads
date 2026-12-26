@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -251,24 +251,30 @@ export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: numb
         <Brand />
 
         <nav className="topnav site-nav" aria-label="Primary">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.map((item, index) => {
             const isActive = derivedActive === item.key;
             return (
-              <Link
-                key={item.key}
-                href={item.href}
-                className={isActive ? "is-active" : ""}
-                aria-current={isActive ? "page" : undefined}
-              >
-                {isActive && (
-                  <motion.span
-                    className="nav-pill"
-                    layoutId="active-nav-pill"
-                    transition={reduced ? { duration: 0 } : SPRING_TACTILE}
-                  />
+              <Fragment key={item.key}>
+                {index > 0 && (
+                  <span className="toggle-slash" aria-hidden="true">
+                    /
+                  </span>
                 )}
-                <span className="nav-link__label">{item.label}</span>
-              </Link>
+                <Link
+                  href={item.href}
+                  className={isActive ? "is-active" : ""}
+                  aria-current={isActive ? "page" : undefined}
+                >
+                  {isActive && (
+                    <motion.span
+                      className="nav-pill"
+                      layoutId="active-nav-pill"
+                      transition={reduced ? { duration: 0 } : SPRING_TACTILE}
+                    />
+                  )}
+                  <span className="nav-link__label">{item.label}</span>
+                </Link>
+              </Fragment>
             );
           })}
         </nav>

@@ -1,6 +1,6 @@
 /**
- * Sculpted tabletop studio wordmark combining Fraunces letterforms with
- * warm walnut 3D extrusion, ivory porcelain highlights, and inlaid cobalt +
+ * Sculpted tabletop studio wordmark combining Darumadrop One letterforms with
+ * warm walnut 3D extrusion, ivory porcelain highlights, and inlaid cobalt X
  * and coral O ornaments.
  */
 export default function TriadWordmark() {
@@ -9,7 +9,7 @@ export default function TriadWordmark() {
       <span className="sr-only">Triad</span>
       <svg
         className="triad-wordmark__svg"
-        viewBox="0 0 430 124"
+        viewBox="0 0 460 132"
         role="presentation"
         aria-hidden="true"
       >
@@ -19,7 +19,7 @@ export default function TriadWordmark() {
             <stop offset="55%" stopColor="#FFFDF7" />
             <stop offset="100%" stopColor="#F2E7D3" />
           </linearGradient>
-          <filter id="triad-sun-shadow" x="-10%" y="-12%" width="124%" height="142%">
+          <filter id="triad-sun-shadow" x="-12%" y="-14%" width="128%" height="148%">
             <feDropShadow dx="0" dy="10" stdDeviation="7" floodColor="#2D2014" floodOpacity="0.34" />
           </filter>
         </defs>
@@ -27,31 +27,31 @@ export default function TriadWordmark() {
         {/* Sun-cast drop shadow + solid walnut 3D extrusion */}
         <g filter="url(#triad-sun-shadow)">
           <text
-            x="215"
-            y="95"
+            x="230"
+            y="98"
             textAnchor="middle"
             className="triad-wordmark__text triad-wordmark__extrude"
-            transform="translate(0, 6.5)"
+            transform="translate(0, 6)"
           >
             TRIAD
           </text>
           <text
-            x="215"
-            y="95"
+            x="230"
+            y="98"
             textAnchor="middle"
             className="triad-wordmark__text triad-wordmark__extrude"
-            transform="translate(0, 3.5)"
+            transform="translate(0, 3)"
           >
             TRIAD
           </text>
           {/* Main warm cream-ivory sculpted letterforms */}
           <text
-            x="215"
-            y="95"
+            x="230"
+            y="98"
             textAnchor="middle"
             fill="url(#triad-ivory-fill)"
             stroke="#4E3426"
-            strokeWidth="2.2"
+            strokeWidth="3"
             paintOrder="stroke fill"
             className="triad-wordmark__text"
           >
@@ -60,7 +60,7 @@ export default function TriadWordmark() {
         </g>
 
         {/* Inlaid cobalt X jewel beside the T */}
-        <g transform="translate(26, 20) rotate(-10)">
+        <g transform="translate(22, 22) rotate(-10)">
           <rect
             x="0"
             y="0"
@@ -80,7 +80,7 @@ export default function TriadWordmark() {
         </g>
 
         {/* Inlaid coral O ring jewel perched near the D */}
-        <g transform="translate(381, 20) rotate(8)">
+        <g transform="translate(412, 22) rotate(8)">
           <rect
             x="0"
             y="0"

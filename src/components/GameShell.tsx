@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Volume2, VolumeX } from "lucide-react";
 import ToyBoard from "./ToyBoard";
@@ -560,13 +560,8 @@ export default function GameShell({
     const isX = seatPlayer === 1;
     const active = isX ? activeX : activeO;
     const coins = isX ? solCoins : tideCoins;
-    const displayName = isX
-      ? mode === "online" && mySeat === 1
-        ? `${solName} (you)`
-        : solName
-      : mode === "online" && mySeat === 2
-        ? `${tideName} (you)`
-        : tideName;
+    const displayName = isX ? solName : tideName;
+    const isYou = mode === "online" && mySeat === seatPlayer;
     const scoreValue = isX ? score.x : score.o;
     return (
       <div
@@ -583,7 +578,10 @@ export default function GameShell({
         )}
         <PlayerAvatar player={seatPlayer} />
         <span className="player-pill__info">
-          <strong className="player-pill__name">{displayName}</strong>
+          <strong className="player-pill__name">
+            <span className="player-pill__name-text">{displayName}</span>
+            {isYou && <em className="player-you-tag">You</em>}
+          </strong>
           <span
             className="player-pill__pieces"
             aria-label={`${displayName} has ${coins.length} of 3 pieces placed`}
@@ -816,6 +814,9 @@ export default function GameShell({
               >
                 Local
               </button>
+              <span className="toggle-slash" aria-hidden="true">
+                /
+              </span>
               <button
                 type="button"
                 className={mode === "ai" ? "is-active" : ""}
@@ -824,6 +825,9 @@ export default function GameShell({
               >
                 VS AI
               </button>
+              <span className="toggle-slash" aria-hidden="true">
+                /
+              </span>
               <button
                 type="button"
                 className={mode === "online" ? "is-active" : ""}
@@ -842,20 +846,26 @@ export default function GameShell({
                 animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
                 transition={reduced ? OPACITY_FADE : { duration: 0.22, ease: EASE_OUT_EXPO }}
               >
-                {AI_DIFFICULTIES.map((level) => (
-                  <button
-                    key={level.id}
-                    type="button"
-                    className={difficulty === level.id ? "is-active" : ""}
-                    onClick={() => {
-                      playChime("click");
-                      setDifficulty(level.id);
-                    }}
-                    aria-pressed={difficulty === level.id}
-                    title={level.blurb}
-                  >
-                    {level.label}
-                  </button>
+                {AI_DIFFICULTIES.map((level, index) => (
+                  <Fragment key={level.id}>
+                    {index > 0 && (
+                      <span className="toggle-slash" aria-hidden="true">
+                        /
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className={difficulty === level.id ? "is-active" : ""}
+                      onClick={() => {
+                        playChime("click");
+                        setDifficulty(level.id);
+                      }}
+                      aria-pressed={difficulty === level.id}
+                      title={level.blurb}
+                    >
+                      {level.label}
+                    </button>
+                  </Fragment>
                 ))}
               </motion.div>
             )}
@@ -911,28 +921,32 @@ export default function GameShell({
           </footer>
 
           <div className="hud-dock-pill" role="group" aria-label="Board controls">
-            <button
-              type="button"
-              className="hud-circle-btn"
-              onClick={handleUndo}
-              disabled={!canUndo}
-              aria-label="Undo"
-              data-tip="Undo · U"
-            >
-              <IconUndo />
-              <span className="hud-btn-label">Undo</span>
-            </button>
-            <button
-              type="button"
-              className="hud-circle-btn"
-              onClick={handleRedo}
-              disabled={!canRedo}
-              aria-label="Redo"
-              data-tip="Redo · Y"
-            >
-              <IconRedo />
-              <span className="hud-btn-label">Redo</span>
-            </button>
+            {mode !== "online" && (
+              <>
+                <button
+                  type="button"
+                  className="hud-circle-btn"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  aria-label="Undo"
+                  data-tip="Undo · U"
+                >
+                  <IconUndo />
+                  <span className="hud-btn-label">Undo</span>
+                </button>
+                <button
+                  type="button"
+                  className="hud-circle-btn"
+                  onClick={handleRedo}
+                  disabled={!canRedo}
+                  aria-label="Redo"
+                  data-tip="Redo · Y"
+                >
+                  <IconRedo />
+                  <span className="hud-btn-label">Redo</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="hud-circle-btn"
@@ -945,7 +959,7 @@ export default function GameShell({
             </button>
             <button
               type="button"
-              className={`hud-circle-btn${muted ? " is-muted" : ""}`}
+              className={`hud-circle-btn hud-btn--sound${muted ? " is-muted" : ""}`}
               onClick={toggleMute}
               aria-label={muted ? "Unmute sound" : "Mute sound"}
               aria-pressed={muted}
@@ -954,16 +968,18 @@ export default function GameShell({
               {muted ? <VolumeX size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}
               <span className="hud-btn-label">{muted ? "Muted" : "Sound"}</span>
             </button>
-            <button
-              type="button"
-              className="hud-circle-btn hud-circle-btn--reset"
-              onClick={handleReset}
-              aria-label="Restart"
-              data-tip="Restart · N"
-            >
-              <IconRestart />
-              <span className="hud-btn-label">Restart</span>
-            </button>
+            {mode !== "online" && (
+              <button
+                type="button"
+                className="hud-circle-btn hud-circle-btn--reset"
+                onClick={handleReset}
+                aria-label="Restart"
+                data-tip="Restart · N"
+              >
+                <IconRestart />
+                <span className="hud-btn-label">Restart</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
