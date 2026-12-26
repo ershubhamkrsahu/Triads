@@ -6,21 +6,21 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import {
   pickRandomAtmosphere,
   pickRandomSeason,
   pickRandomTime,
-  type AtmosphereSelection,
+  type ResolvedAtmosphere,
   type Season,
   type SeasonSelection,
   type TimeOfDay,
   type TimeSelection,
 } from "@/lib/atmosphere";
-
-const STORAGE_KEY = "triad-garden-atmosphere-v1";
 
 interface AtmosphereContextValue {
   timeSelection: TimeSelection;
@@ -28,6 +28,7 @@ interface AtmosphereContextValue {
   timeOfDay: TimeOfDay;
   season: Season;
   ready: boolean;
+  menuLaunchSeq: number;
   setTimeSelection: (next: TimeSelection) => void;
   setSeasonSelection: (next: SeasonSelection) => void;
   reroll: () => void;
@@ -35,88 +36,77 @@ interface AtmosphereContextValue {
 
 const AtmosphereContext = createContext<AtmosphereContextValue | null>(null);
 
-function loadStoredPrefs(): AtmosphereSelection {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { time: "random", season: "random" };
-    const parsed = JSON.parse(raw) as Partial<AtmosphereSelection>;
-    const time: TimeSelection =
-      parsed.time === "day" || parsed.time === "night" || parsed.time === "random"
-        ? parsed.time
-        : "random";
-    const season: SeasonSelection =
-      parsed.season === "spring" ||
-      parsed.season === "summer" ||
-      parsed.season === "autumn" ||
-      parsed.season === "winter" ||
-      parsed.season === "random"
-        ? parsed.season
-        : "random";
-    return { time, season };
-  } catch {
-    return { time: "random", season: "random" };
-  }
-}
-
-function savePrefs(prefs: AtmosphereSelection) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
 export function AtmosphereProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [timeSelection, setTimeSelectionState] = useState<TimeSelection>("random");
   const [seasonSelection, setSeasonSelectionState] = useState<SeasonSelection>("random");
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>("day");
   const [season, setSeason] = useState<Season>("spring");
   const [ready, setReady] = useState(false);
-
-  // Initialize once on client mount via RAF to avoid SSR hydration mismatches
-  // and avoid synchronous setState in effect while rolling random Day/Night + Season.
-  useEffect(() => {
-    const raf = window.requestAnimationFrame(() => {
-      const prefs = loadStoredPrefs();
-      const rolled = pickRandomAtmosphere();
-      setTimeSelectionState(prefs.time);
-      setSeasonSelectionState(prefs.season);
-      setTimeOfDay(prefs.time === "random" ? rolled.timeOfDay : prefs.time);
-      setSeason(prefs.season === "random" ? rolled.season : prefs.season);
-      setReady(true);
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, []);
+  const [menuLaunchSeq, setMenuLaunchSeq] = useState(0);
+  const initializedRef = useRef(false);
+  const prevPathRef = useRef<string | null>(null);
+  const currentRef = useRef<ResolvedAtmosphere>({ timeOfDay: "day", season: "spring" });
 
   useEffect(() => {
+    currentRef.current = { timeOfDay, season };
     if (typeof document === "undefined") return;
     document.documentElement.dataset.time = timeOfDay;
     document.documentElement.dataset.season = season;
   }, [timeOfDay, season]);
 
-  const setTimeSelection = useCallback(
-    (next: TimeSelection) => {
-      setTimeSelectionState(next);
-      savePrefs({ time: next, season: seasonSelection });
-      setTimeOfDay(next === "random" ? pickRandomTime() : next);
-    },
-    [seasonSelection]
-  );
+  // Always roll a fresh random Day/Night cycle & Season on initial load and
+  // every time the player lands on Main Menu (zero persistence).
+  useEffect(() => {
+    const enteringMenu = pathname === "/" && prevPathRef.current !== "/";
+    prevPathRef.current = pathname;
+    if (initializedRef.current && !enteringMenu) return;
 
-  const setSeasonSelection = useCallback(
-    (next: SeasonSelection) => {
-      setSeasonSelectionState(next);
-      savePrefs({ time: timeSelection, season: next });
-      setSeason(next === "random" ? pickRandomSeason() : next);
-    },
-    [timeSelection]
-  );
+    const raf = window.requestAnimationFrame(() => {
+      const rolled = pickRandomAtmosphere(
+        initializedRef.current ? currentRef.current : undefined
+      );
+      initializedRef.current = true;
+      setTimeSelectionState("random");
+      setSeasonSelectionState("random");
+      setTimeOfDay(rolled.timeOfDay);
+      setSeason(rolled.season);
+      setReady(true);
+      if (pathname === "/") {
+        setMenuLaunchSeq((seq) => seq + 1);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [pathname]);
+
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted || window.location.pathname !== "/") return;
+      const rolled = pickRandomAtmosphere(currentRef.current);
+      setTimeSelectionState("random");
+      setSeasonSelectionState("random");
+      setTimeOfDay(rolled.timeOfDay);
+      setSeason(rolled.season);
+      setMenuLaunchSeq((seq) => seq + 1);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
+  const setTimeSelection = useCallback((next: TimeSelection) => {
+    setTimeSelectionState(next);
+    setTimeOfDay(next === "random" ? pickRandomTime() : next);
+  }, []);
+
+  const setSeasonSelection = useCallback((next: SeasonSelection) => {
+    setSeasonSelectionState(next);
+    setSeason(next === "random" ? pickRandomSeason() : next);
+  }, []);
 
   const reroll = useCallback(() => {
     setTimeSelectionState("random");
     setSeasonSelectionState("random");
-    savePrefs({ time: "random", season: "random" });
-    const next = pickRandomAtmosphere();
+    const next = pickRandomAtmosphere(currentRef.current);
     setTimeOfDay(next.timeOfDay);
     setSeason(next.season);
   }, []);
@@ -128,11 +118,22 @@ export function AtmosphereProvider({ children }: { children: ReactNode }) {
       timeOfDay,
       season,
       ready,
+      menuLaunchSeq,
       setTimeSelection,
       setSeasonSelection,
       reroll,
     }),
-    [timeSelection, seasonSelection, timeOfDay, season, ready, setTimeSelection, setSeasonSelection, reroll]
+    [
+      timeSelection,
+      seasonSelection,
+      timeOfDay,
+      season,
+      ready,
+      menuLaunchSeq,
+      setTimeSelection,
+      setSeasonSelection,
+      reroll,
+    ]
   );
 
   return <AtmosphereContext.Provider value={value}>{children}</AtmosphereContext.Provider>;
@@ -144,6 +145,7 @@ const FALLBACK: AtmosphereContextValue = {
   timeOfDay: "day",
   season: "spring",
   ready: false,
+  menuLaunchSeq: 0,
   setTimeSelection: () => undefined,
   setSeasonSelection: () => undefined,
   reroll: () => undefined,

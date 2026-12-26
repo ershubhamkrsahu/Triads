@@ -44,7 +44,6 @@ const BRASS_LIGHT = mat("brass-light", 0xedd195, 0.2, 0.84);
 const BLUE = mat("blue", 0x2874f0, 0.12, 0.06);
 const BLUE_DARK = mat("blue-dark", 0x1a56c4, 0.2, 0.08);
 const PINK = mat("pink", 0xf05d74, 0.24, 0.02);
-const PINK_DARK = mat("pink-dark", 0xd6455d, 0.32, 0.04);
 const PEARL = mat("pearl", 0xfffdf7, 0.22, 0.04);
 const PIECE_HIGHLIGHT = mat("highlight", 0xffffff, 0.2);
 
@@ -292,25 +291,17 @@ function makeMarkX() {
   return g;
 }
 
-/** 4. Heirloom glazed coral-rose ceramic O token with inner gold rim and brass footing. */
+/** 4. Heirloom glazed coral-rose ceramic O token (single outer donut). */
 function makeMarkO() {
   const g = group();
   g.name = "MarkO";
 
-  // Weighted brushed-brass base ring
-  const brassBase = new THREE.TorusGeometry(0.42, 0.085, 14, 42);
-  add(g, brassBase, BRASS, [0, 0.095, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.65]);
-
-  // Sculpted coral-rose ceramic body
-  add(g, new THREE.TorusGeometry(0.42, 0.185, 28, 52), PINK, [0, 0.24, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.88]);
-  add(g, new THREE.TorusGeometry(0.42, 0.075, 14, 40), PINK_DARK, [0, 0.145, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.85]);
-
-  // Inner warm-gold chamfered rim accent
-  add(g, new THREE.TorusGeometry(0.255, 0.024, 12, 36), BRASS_LIGHT, [0, 0.255, 0], [-Math.PI / 2, 0, 0]);
+  // Sculpted coral-rose ceramic donut body (single clean outer ring)
+  add(g, new THREE.TorusGeometry(0.42, 0.185, 28, 52), PINK, [0, 0.21, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.88]);
 
   // Glossy specular highlights
-  add(g, new THREE.SphereGeometry(0.085, 14, 10), PIECE_HIGHLIGHT, [-0.31, 0.39, -0.28], [0, 0, 0], [1.65, 0.34, 0.85]);
-  add(g, new THREE.SphereGeometry(0.052, 12, 8), PIECE_HIGHLIGHT, [0.27, 0.392, 0.28], [0, 0, 0], [1.45, 0.32, 0.78]);
+  add(g, new THREE.SphereGeometry(0.085, 14, 10), PIECE_HIGHLIGHT, [-0.31, 0.36, -0.28], [0, 0, 0], [1.65, 0.34, 0.85]);
+  add(g, new THREE.SphereGeometry(0.052, 12, 8), PIECE_HIGHLIGHT, [0.27, 0.362, 0.28], [0, 0, 0], [1.45, 0.32, 0.78]);
   return g;
 }
 

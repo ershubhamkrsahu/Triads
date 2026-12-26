@@ -37,9 +37,20 @@ export function pickRandomSeason(): Season {
   return SEASONS[Math.floor(Math.random() * SEASONS.length)];
 }
 
-export function pickRandomAtmosphere(): ResolvedAtmosphere {
-  return {
-    timeOfDay: pickRandomTime(),
-    season: pickRandomSeason(),
-  };
+export function pickRandomAtmosphere(exclude?: ResolvedAtmosphere): ResolvedAtmosphere {
+  if (!exclude) {
+    return {
+      timeOfDay: pickRandomTime(),
+      season: pickRandomSeason(),
+    };
+  }
+  const choices: ResolvedAtmosphere[] = [];
+  for (const timeOfDay of TIMES_OF_DAY) {
+    for (const season of SEASONS) {
+      if (timeOfDay !== exclude.timeOfDay || season !== exclude.season) {
+        choices.push({ timeOfDay, season });
+      }
+    }
+  }
+  return choices[Math.floor(Math.random() * choices.length)];
 }

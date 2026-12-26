@@ -97,12 +97,6 @@ type ConfettiPiece = {
   phase: number;
 };
 
-type LandingRing = {
-  mesh: THREE.Mesh;
-  born: number;
-  active: boolean;
-};
-
 type Models = Record<string, THREE.Group>;
 
 type ScoreFigurine = {
@@ -391,6 +385,7 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
           (cached as THREE.MeshStandardMaterial).emissiveIntensity ?? 0;
         if (mat.name === "blue") {
           const physical = new THREE.MeshPhysicalMaterial({
+            name: mat.name,
             color: new THREE.Color(PALETTE.blue),
             roughness: 0.12,
             metalness: 0.06,
@@ -403,6 +398,7 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
           cached = physical;
         } else if (mat.name === "pink") {
           const physical = new THREE.MeshPhysicalMaterial({
+            name: mat.name,
             color: new THREE.Color(PALETTE.pink),
             roughness: 0.18,
             metalness: 0.02,
@@ -426,6 +422,7 @@ function cloneModel(template: THREE.Object3D): THREE.Group {
               mat.name === "pad")
           ) {
             const ceramic = new THREE.MeshPhysicalMaterial({
+              name: mat.name,
               color: mat.color.clone(),
               roughness: mat.roughness,
               metalness: 0,
@@ -1175,24 +1172,6 @@ export default function ToyBoard(props: BoardViewProps) {
       boardRoot.add(r);
     });
 
-    const landingRingGeo = new THREE.TorusGeometry(0.6, 0.038, 8, 36);
-    const landingRings: LandingRing[] = Array.from({ length: 6 }, () => {
-      const mesh = new THREE.Mesh(
-        landingRingGeo,
-        new THREE.MeshBasicMaterial({
-          color: PALETTE.yellow,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.visible = false;
-      boardRoot.add(mesh);
-      return { mesh, born: -10, active: false };
-    });
-
     const hitMaterial = new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0,
@@ -1411,19 +1390,6 @@ export default function ToyBoard(props: BoardViewProps) {
         }
       }
       return false;
-    };
-
-    const spawnLandingRing = (x: number, z: number, color: string, time: number) => {
-      if (reducedMotion) return;
-      const slot = landingRings.find((ring) => !ring.active);
-      if (!slot) return;
-      slot.active = true;
-      slot.born = time;
-      slot.mesh.visible = true;
-      slot.mesh.position.set(x, 0.435, z);
-      slot.mesh.scale.setScalar(0.72);
-      (slot.mesh.material as THREE.MeshBasicMaterial).color.set(color);
-      (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.92;
     };
 
     const burst = (x: number, y: number, z: number, count: number, color: string, time: number) => {
@@ -1755,6 +1721,12 @@ export default function ToyBoard(props: BoardViewProps) {
 
         ghostX = cloneModel(models["mark-x.glb"]);
         ghostO = cloneModel(models["mark-o.glb"]);
+        ghostO.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+            if (mat?.name !== "pink") obj.visible = false;
+          }
+        });
         for (const ghost of [ghostX, ghostO]) {
           setGroupOpacity(ghost, 0.44);
           eachMaterial(ghost, (mat) => {
@@ -2397,7 +2369,6 @@ export default function ToyBoard(props: BoardViewProps) {
         if (landedNow) {
           entry.landed = true;
           const color = entry.player === 1 ? PALETTE.blue : PALETTE.pink;
-          spawnLandingRing(x, z, color, now);
           burst(x, 0.45, z, entry.fromCell !== null ? 8 : 6, color, now);
           if (entry.fromCell !== null) {
             const mover = entry.player === 1 ? scoreX : scoreO;
@@ -2474,20 +2445,6 @@ export default function ToyBoard(props: BoardViewProps) {
               : "#000000",
           isWin ? 0.28 : isSelected ? 0.3 : 0
         );
-      }
-
-      // Landing sparkle rings
-      for (const ring of landingRings) {
-        if (!ring.active) continue;
-        const t = (now - ring.born) / 0.55;
-        if (t >= 1) {
-          ring.active = false;
-          ring.mesh.visible = false;
-          continue;
-        }
-        const eased = easeOutCubic(t);
-        ring.mesh.scale.setScalar(0.72 + eased * 1.05);
-        (ring.mesh.material as THREE.MeshBasicMaterial).opacity = Math.pow(1 - t, 1.5) * 0.92;
       }
 
       // Leaving marks pop away
@@ -2959,8 +2916,6 @@ export default function ToyBoard(props: BoardViewProps) {
         ring.geometry.dispose();
         (ring.material as THREE.Material).dispose();
       }
-      landingRingGeo.dispose();
-      landingRings.forEach((ring) => (ring.mesh.material as THREE.Material).dispose());
       pollenGeo.dispose();
       pollenMat.dispose();
       petalGeo.dispose();

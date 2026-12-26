@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Volume2, VolumeX } from "lucide-react";
 import ToyBoard from "./ToyBoard";
@@ -73,7 +73,7 @@ export default function GameShell({
   const [state, setState] = useState<GameState>(initialState);
   const [redoStack, setRedoStack] = useState<GameState[]>([]);
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [difficulty, setDifficulty] = useState<Difficulty>(initialDifficulty);
+  const difficulty = initialDifficulty;
   const [viewAngle, setViewAngle] = useState(0);
   const [resetViewSignal, setResetViewSignal] = useState(0);
   const [, setHoveredCell] = useState<Cell | null>(null);
@@ -325,23 +325,6 @@ export default function GameShell({
     if (mode === "online" && online.snapshot) void online.leave();
   }, [mode, online, playChime]);
 
-  const changeMode = useCallback(
-    (nextMode: Mode) => {
-      playChime("click");
-      setMode(nextMode);
-      setState(initialState());
-      setRedoStack([]);
-      setSelectedPick(null);
-      setHoveredCell(null);
-      setLocalRound((r) => r + 1);
-      setRestartSignal((s) => s + 1);
-      setLastReward(null);
-      roundStartRef.current = Date.now();
-      if (nextMode !== "online" && online.snapshot) void online.leave();
-    },
-    [online, playChime]
-  );
-
   useEffect(() => {
     if (mode !== "ai" || state.turn !== 2 || state.winner || state.draw) return;
     const recent = new Set<string>();
@@ -399,10 +382,22 @@ export default function GameShell({
   }, [initialAction, online.identity.id]);
 
   useEffect(() => {
-    if (initialMode && initialMode !== "online") {
-      queueMicrotask(() => setMode((prev) => (prev === initialMode ? prev : initialMode)));
-    }
-  }, [initialMode]);
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setState(initialState());
+      setRedoStack([]);
+      setSelectedPick(null);
+      setHoveredCell(null);
+      setLocalRound(0);
+      setWins({});
+      setLastReward(null);
+      submittedRef.current.clear();
+      roundStartRef.current = Date.now();
+      setRestartSignal((s) => s + 1);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   useEffect(() => {
     roundStartRef.current = Date.now();
@@ -802,75 +797,8 @@ export default function GameShell({
           )}
         </div>
 
-        {/* Left compact HUD: Mode + Player X/O pills */}
-        <aside className="rail rail--left" aria-label="Players and game mode">
-          <div className="hud-card mode-panel">
-            <div className="mode-switch" role="group" aria-label="Game mode">
-              <button
-                type="button"
-                className={mode === "local" ? "is-active" : ""}
-                onClick={() => changeMode("local")}
-                aria-pressed={mode === "local"}
-              >
-                Local
-              </button>
-              <span className="toggle-slash" aria-hidden="true">
-                /
-              </span>
-              <button
-                type="button"
-                className={mode === "ai" ? "is-active" : ""}
-                onClick={() => changeMode("ai")}
-                aria-pressed={mode === "ai"}
-              >
-                VS AI
-              </button>
-              <span className="toggle-slash" aria-hidden="true">
-                /
-              </span>
-              <button
-                type="button"
-                className={mode === "online" ? "is-active" : ""}
-                onClick={() => changeMode("online")}
-                aria-pressed={mode === "online"}
-              >
-                Online
-              </button>
-            </div>
-            {mode === "ai" && (
-              <motion.div
-                className="difficulty-switch"
-                role="group"
-                aria-label="Computer strength"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                transition={reduced ? OPACITY_FADE : { duration: 0.22, ease: EASE_OUT_EXPO }}
-              >
-                {AI_DIFFICULTIES.map((level, index) => (
-                  <Fragment key={level.id}>
-                    {index > 0 && (
-                      <span className="toggle-slash" aria-hidden="true">
-                        /
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className={difficulty === level.id ? "is-active" : ""}
-                      onClick={() => {
-                        playChime("click");
-                        setDifficulty(level.id);
-                      }}
-                      aria-pressed={difficulty === level.id}
-                      title={level.blurb}
-                    >
-                      {level.label}
-                    </button>
-                  </Fragment>
-                ))}
-              </motion.div>
-            )}
-          </div>
-
+        {/* Left compact HUD: Player X/O score pills */}
+        <aside className="rail rail--left" aria-label="Players">
           <div className="players-stack" role="group" aria-label="Players">
             {renderPlayerPill(1)}
             {renderPlayerPill(2)}
