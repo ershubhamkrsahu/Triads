@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
-import { createRoom, sanitizeId } from "@/lib/server/rooms";
+import { after, NextResponse } from "next/server";
+import { createRoom, pruneExpired, sanitizeId } from "@/lib/server/rooms";
 import { resolveSeatProfile } from "@/lib/server/seat-profile";
 import { tooManyRequests } from "@/lib/server/rate-limit";
 
@@ -11,5 +11,6 @@ export async function POST(request: Request) {
   if (!id) return NextResponse.json({ error: "Invalid player id" }, { status: 400 });
   const profile = await resolveSeatProfile();
   const snapshot = await createRoom(id, profile.username, false, profile);
+  after(() => pruneExpired(false));
   return NextResponse.json(snapshot, { status: 201 });
 }

@@ -72,6 +72,7 @@ export function nextRankProgress(elo: number) {
     currentLabel: rankDisplay(elo),
     nextLabel: nextRankDisplay(elo),
     nextTier: next?.name ?? null,
+    floor: from,
     threshold,
     elo,
     remaining: next ? Math.max(0, threshold - elo) : 0,

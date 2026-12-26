@@ -61,7 +61,7 @@ export default function RulesPage() {
       <div className="rules-shell">
         <header className="rules-hero">
           <span className="eyebrow">How to play</span>
-          <h1>Three pieces. Infinite hops.</h1>
+          <h1>Three pieces. Infinite&nbsp;hops.</h1>
           <p>
             Every move stays crisp — once your three tokens are placed, keep hopping until someone
             aligns three in a row.
@@ -125,14 +125,15 @@ export default function RulesPage() {
                   <p>{step.sentence}</p>
 
                   <div className="rules-slide__nav">
-                    <button
-                      type="button"
-                      className="rules-btn rules-btn--ghost"
-                      onClick={() => go(active - 1)}
-                      disabled={active === 0}
-                    >
-                      <ArrowLeft size={15} aria-hidden="true" /> Back
-                    </button>
+                    {active > 0 && (
+                      <button
+                        type="button"
+                        className="rules-btn rules-btn--ghost"
+                        onClick={() => go(active - 1)}
+                      >
+                        <ArrowLeft size={15} aria-hidden="true" /> Back
+                      </button>
+                    )}
                     {active < STEPS.length - 1 ? (
                       <motion.button
                         type="button"
@@ -158,6 +159,14 @@ export default function RulesPage() {
                         </Link>
                       </motion.span>
                     )}
+                    {active < STEPS.length - 1 && (
+                      <Link
+                        href="/play?tutorial=1&mode=local"
+                        className="rules-btn rules-btn--subtle"
+                      >
+                        <Play size={14} fill="currentColor" aria-hidden="true" /> Play Now
+                      </Link>
+                    )}
                   </div>
                 </div>
               </motion.div>
@@ -165,19 +174,23 @@ export default function RulesPage() {
           </div>
         </section>
 
-        <section className="rules-strip" aria-label="Modes and shortcuts">
+        <section className="rules-strip" aria-label="Modes, draw rule, and controls">
           <div className="rules-strip__group">
             <span className="rules-strip__label">Modes</span>
-            <div className="rules-strip__pills">
-              <span className="rules-chip">Pass &amp; Play</span>
-              <span className="rules-chip">Seedling · Gardener · Master AI</span>
-              <span className="rules-chip">Quick Match &amp; Private Room</span>
-              <span className="rules-chip">3× Repeat = Draw</span>
-            </div>
+            <p className="rules-strip__copy">
+              Pass &amp; Play · Garden AI (Seedling / Gardener / Master) · Quick Match · Private Room
+            </p>
           </div>
 
           <div className="rules-strip__group">
-            <span className="rules-strip__label">Controls</span>
+            <span className="rules-strip__label">Draw &amp; Gestures</span>
+            <p className="rules-strip__copy">
+              3× same position = Draw · Tap well to place/hop · Drag board to orbit
+            </p>
+          </div>
+
+          <div className="rules-strip__group">
+            <span className="rules-strip__label">Keyboard</span>
             <div className="rules-strip__pills">
               {SHORTCUTS.map((sc) => (
                 <span key={sc.key} className="rules-shortcut">

@@ -50,7 +50,7 @@ function Brand() {
 }
 
 function AccountCluster() {
-  const { player, openSignIn, openProfile, signOutPlayer, authBusy, ready } = usePlayer();
+  const { player, openSignIn, openProfile, signOutPlayer, authBusy } = usePlayer();
   const audio = useAudio();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
@@ -206,7 +206,7 @@ function AccountCluster() {
         transition={SPRING_TACTILE}
       >
         <GoogleGlyph />
-        <span className="google-signin__label">{ready ? "Sign in" : "…"}</span>
+        <span className="google-signin__label">Sign in</span>
       </motion.button>
     </div>
   );

@@ -65,7 +65,7 @@ export default function OnlinePanel({ online }: Props) {
             transition={spring}
           >
             <Swords size={15} aria-hidden="true" />
-            {busy ? "Finding…" : "Quick match"}
+            {busy ? "Finding…" : "Quick Match"}
           </motion.button>
           {busy && (
             <button type="button" className="link-button" onClick={() => void online.cancelMatch()}>
@@ -87,7 +87,7 @@ export default function OnlinePanel({ online }: Props) {
               whileTap={press}
               transition={spring}
             >
-              <UserPlus size={15} aria-hidden="true" /> Invite a friend
+              <UserPlus size={15} aria-hidden="true" /> Invite friend
             </motion.button>
             <motion.button
               type="button"

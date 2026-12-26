@@ -1,0 +1,9 @@
+# Never upload local secrets, local SQLite DBs, build cache, or dependencies on CLI deploy
+.env
+.env.*
+!.env.example
+.next
+node_modules
+prisma/dev.db*
+tsconfig.tsbuildinfo
+next-env.d.ts

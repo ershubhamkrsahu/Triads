@@ -322,8 +322,20 @@ kbd {
 .eq-svg .eq-bar {
   transform-box: fill-box;
   transform-origin: center bottom;
-  transform: scaleY(0.38);
+  transform: scaleY(0.62);
   transition: transform 0.2s var(--ease-out);
+}
+
+.eq-svg .eq-bar--1 {
+  transform: scaleY(0.56);
+}
+
+.eq-svg .eq-bar--2 {
+  transform: scaleY(1);
+}
+
+.eq-svg .eq-bar--3 {
+  transform: scaleY(0.72);
 }
 
 .eq-svg.is-playing .eq-bar {

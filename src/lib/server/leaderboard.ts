@@ -179,21 +179,26 @@ export async function getLeaderboard(options: {
   const start = (safePage - 1) * pageSize;
   const entries = ranked.slice(start, start + pageSize);
 
-  // Viewer's exact rank. If the viewer is not in the filtered pool (e.g. a fresh
-  // guest), estimate their position against the global sorted pool.
+  // Viewer's exact rank. Unplayed guests are marked unranked (rank 0) instead
+  // of sharing an occupied global rank number.
   let me: LeaderboardEntry | null = null;
   if (viewer) {
     const inPool = ranked.find((entry) => entry.id === viewer.id);
     if (inPool) {
       me = inPool;
     } else {
-      const globalSorted = [...eligible].sort((a, b) => {
-        if (b.elo !== a.elo) return b.elo - a.elo;
-        return b.wins - a.wins;
-      });
-      const ahead = globalSorted.filter(
-        (u) => u.elo > viewer.elo || (u.elo === viewer.elo && u.wins > viewer.wins)
-      ).length;
+      const playedMatches = viewer.wins + viewer.losses + viewer.draws;
+      let rankNumber = 0;
+      if (playedMatches > 0 || !viewer.isGuest) {
+        const globalSorted = [...eligible].sort((a, b) => {
+          if (b.elo !== a.elo) return b.elo - a.elo;
+          return b.wins - a.wins;
+        });
+        const ahead = globalSorted.filter(
+          (u) => u.elo > viewer.elo || (u.elo === viewer.elo && u.wins > viewer.wins)
+        ).length;
+        rankNumber = ahead + 1;
+      }
       const pseudo: BoardUser = {
         id: viewer.id,
         username: viewer.username,
@@ -212,7 +217,7 @@ export async function getLeaderboard(options: {
       };
       me = toEntry(
         pseudo,
-        ahead + 1,
+        rankNumber,
         viewerId,
         onlineMap.get(viewer.id) ?? 0,
         aiMap.get(viewer.id) ?? 0

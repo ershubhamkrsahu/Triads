@@ -59,7 +59,7 @@ export default function TriadWordmark() {
           </text>
         </g>
 
-        {/* Inlaid cobalt + jewel beside the T */}
+        {/* Inlaid cobalt X jewel beside the T */}
         <g transform="translate(26, 20) rotate(-10)">
           <rect
             x="0"
@@ -72,9 +72,9 @@ export default function TriadWordmark() {
             strokeWidth="2"
           />
           <path
-            d="M12 6.5v11M6.5 12h11"
+            d="M7.5 7.5 16.5 16.5M16.5 7.5 7.5 16.5"
             stroke="#FFFDF7"
-            strokeWidth="2.6"
+            strokeWidth="2.7"
             strokeLinecap="round"
           />
         </g>

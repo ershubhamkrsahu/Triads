@@ -104,10 +104,7 @@ function SvgToken({
         strokeWidth="1.2"
       />
       {player === "x" ? (
-        <>
-          <path d="M-6.5 0h13M0-6.5v13" stroke="#FFFDF7" strokeWidth="3.5" strokeLinecap="round" />
-          <circle cx="0" cy="0" r="2" fill="#EDD195" />
-        </>
+        <path d="M-5.2-5.2 5.2 5.2M5.2-5.2-5.2 5.2" stroke="#FFFDF7" strokeWidth="3.4" strokeLinecap="round" />
       ) : (
         <circle cx="0" cy="0" r="6.8" stroke="#FFFDF7" strokeWidth="3.3" fill="none" />
       )}
@@ -124,64 +121,82 @@ const cellCenter = (cell: number): [number, number] => {
 /** 1. Place 3: Pieces softly drop into recessed ceramic wells with ripple. */
 export function PlaceDiagram() {
   const reduced = useReducedMotion();
-  const sequence: Array<{ cell: number; player: "x" | "o"; delay: number }> = [
-    { cell: 0, player: "x", delay: 0 },
-    { cell: 4, player: "o", delay: 0.7 },
-    { cell: 8, player: "x", delay: 1.4 },
-    { cell: 2, player: "o", delay: 2.1 },
-  ];
+  const [c0x, c0y] = cellCenter(0);
+  const [c4x, c4y] = cellCenter(4);
+  const [c8x, c8y] = cellCenter(8);
+  const [c2x, c2y] = cellCenter(2);
 
   return (
     <CeramicBoardShell accent="place">
-      {sequence.map(({ cell, player, delay }) => {
-        const [cx, cy] = cellCenter(cell);
-        return (
-          <g key={cell}>
-            {!reduced && (
-              <motion.circle
-                cx={cx}
-                cy={cy}
-                r="18"
-                stroke={player === "x" ? "#2874F0" : "#F05D74"}
-                strokeWidth="2.2"
-                fill="none"
-                initial={{ opacity: 0, scale: 0.7 }}
-                animate={{ opacity: [0, 0.75, 0], scale: [0.7, 1.38, 1.5] }}
-                transition={{
-                  duration: 0.9,
-                  delay: delay + 0.18,
-                  repeat: Infinity,
-                  repeatDelay: 2.7,
-                  ease: "easeOut",
-                }}
-                style={{ transformOrigin: `${cx}px ${cy}px` }}
-              />
-            )}
-            <motion.g
-              initial={reduced ? { opacity: 1 } : { opacity: 0, y: -18, scale: 0.92 }}
-              animate={
-                reduced
-                  ? { opacity: 1 }
-                  : {
-                      opacity: [0, 1, 1, 0],
-                      y: [-18, 0, 0, -4],
-                      scale: [0.92, 1.04, 1, 0.96],
-                    }
-              }
+      {/* Always-visible starter tokens so the diagram reads immediately */}
+      <SvgToken cx={c0x} cy={c0y} player="x" />
+      <SvgToken cx={c4x} cy={c4y} player="o" />
+
+      {/* Pulsing open-well landing hint */}
+      <motion.rect
+        x={c8x - 20}
+        y={c8y - 20}
+        width="40"
+        height="40"
+        rx="11"
+        stroke="#2874F0"
+        strokeWidth="2.2"
+        strokeDasharray="4 4"
+        fill="rgba(40, 116, 240, 0.08)"
+        animate={reduced ? undefined : { opacity: [0.35, 0.9, 0.35] }}
+        transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+      />
+
+      {/* Animated third placement + counter-drop */}
+      {[
+        { cx: c8x, cy: c8y, player: "x" as const, delay: 0.2 },
+        { cx: c2x, cy: c2y, player: "o" as const, delay: 1.1 },
+      ].map(({ cx, cy, player, delay }) => (
+        <g key={`${cx}-${cy}`}>
+          {!reduced && (
+            <motion.circle
+              cx={cx}
+              cy={cy}
+              r="18"
+              stroke={player === "x" ? "#2874F0" : "#F05D74"}
+              strokeWidth="2.2"
+              fill="none"
+              initial={{ opacity: 0, scale: 0.7 }}
+              animate={{ opacity: [0, 0.75, 0], scale: [0.7, 1.38, 1.5] }}
               transition={{
-                duration: 3.6,
-                delay,
-                times: [0, 0.12, 0.85, 1],
+                duration: 0.9,
+                delay: delay + 0.18,
                 repeat: Infinity,
-                ease: [0.23, 1, 0.32, 1],
+                repeatDelay: 2.5,
+                ease: "easeOut",
               }}
               style={{ transformOrigin: `${cx}px ${cy}px` }}
-            >
-              <SvgToken cx={cx} cy={cy} player={player} />
-            </motion.g>
-          </g>
-        );
-      })}
+            />
+          )}
+          <motion.g
+            initial={reduced ? { opacity: 1 } : { opacity: 0, y: -16, scale: 0.94 }}
+            animate={
+              reduced
+                ? { opacity: 1 }
+                : {
+                    opacity: [0, 1, 1, 0],
+                    y: [-16, 0, 0, -4],
+                    scale: [0.94, 1.04, 1, 0.96],
+                  }
+            }
+            transition={{
+              duration: 3.4,
+              delay,
+              times: [0, 0.14, 0.84, 1],
+              repeat: Infinity,
+              ease: [0.23, 1, 0.32, 1],
+            }}
+            style={{ transformOrigin: `${cx}px ${cy}px` }}
+          >
+            <SvgToken cx={cx} cy={cy} player={player} />
+          </motion.g>
+        </g>
+      ))}
     </CeramicBoardShell>
   );
 }

@@ -126,6 +126,7 @@ export default function MusicPill() {
         ) : (
           <SoundEqualizerBars playing={playing} bpm={track.bpm} />
         )}
+        <span className="music-circle-pill__label">{muted ? "Muted" : "Audio"}</span>
       </motion.button>
 
       <AnimatePresence>

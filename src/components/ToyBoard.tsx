@@ -55,6 +55,9 @@ export interface BoardViewProps {
   onGameChime?: (kind: "hop" | "threat" | "blocked") => void;
   /** True while the pointer rests on the Rematch / Play again button. */
   rematchHover?: boolean;
+  /** Controls whether the Player X / O 3D companion models are shown (hidden when an online seat is empty). */
+  showFigurineX?: boolean;
+  showFigurineO?: boolean;
 }
 
 type MarkEntry = {
@@ -544,13 +547,13 @@ function makeNumberTexture(value: number, accent: string): THREE.CanvasTexture {
   return texture;
 }
 
-const EMOTE_GLYPH: Record<MicroEmoteKind, { text: string; bg: string; fg: string }> = {
-  alert: { text: "!", bg: "#FFF2D6", fg: "#D96A27" },
-  note: { text: "♪", bg: "#E7F4EB", fg: "#3F7854" },
-  zzz: { text: "zzZ", bg: "#F4EFE6", fg: "#6B452E" },
-  sparkle: { text: "✦", bg: "#FFF6D8", fg: "#D18D1A" },
-  heart: { text: "♥", bg: "#FFE8EE", fg: "#E24E6B" },
-  star: { text: "★", bg: "#FFF2CC", fg: "#C68312" },
+const EMOTE_GLYPH: Record<MicroEmoteKind, { text: string; bg: string; fg: string; ring: string }> = {
+  alert: { text: "!", bg: "#FFEAD0", fg: "#C64512", ring: "#D96A27" },
+  note: { text: "♪", bg: "#E7F4EB", fg: "#3F7854", ring: "#6B9E78" },
+  zzz: { text: "zzZ", bg: "#F4EFE6", fg: "#6B452E", ring: "#8E6C54" },
+  sparkle: { text: "✦", bg: "#FFF6D8", fg: "#C07B0D", ring: "#E2A43B" },
+  heart: { text: "♥", bg: "#FFE8EE", fg: "#D63E5B", ring: "#F05D74" },
+  star: { text: "★", bg: "#FFF2CC", fg: "#B9750E", ring: "#E2A43B" },
 };
 
 function makeEmoteTexture(kind: MicroEmoteKind): THREE.CanvasTexture {
@@ -562,25 +565,25 @@ function makeEmoteTexture(kind: MicroEmoteKind): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, 160, 160);
     ctx.save();
-    ctx.shadowColor = "rgba(58, 40, 28, 0.22)";
+    ctx.shadowColor = "rgba(44, 28, 18, 0.34)";
     ctx.shadowBlur = 12;
     ctx.shadowOffsetY = 6;
     ctx.fillStyle = "#FFFDF8";
     ctx.beginPath();
-    ctx.arc(80, 74, 52, 0, Math.PI * 2);
+    ctx.arc(80, 74, 54, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     ctx.fillStyle = spec.bg;
     ctx.beginPath();
-    ctx.arc(80, 74, 44, 0, Math.PI * 2);
+    ctx.arc(80, 74, 46, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = "rgba(92, 64, 51, 0.16)";
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = spec.ring;
+    ctx.lineWidth = 4;
     ctx.stroke();
     ctx.font =
       kind === "zzz"
         ? '700 42px "Plus Jakarta Sans", sans-serif'
-        : '700 58px "Fraunces", Georgia, serif';
+        : '800 66px "Fraunces", Georgia, serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = spec.fg;
@@ -1511,7 +1514,9 @@ export default function ToyBoard(props: BoardViewProps) {
         pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointerNdc, camera);
-        const targets = [scoreX?.group, scoreO?.group].filter((g): g is THREE.Group => Boolean(g));
+        const targets = [scoreX?.group, scoreO?.group].filter((g): g is THREE.Group =>
+          Boolean(g && g.visible)
+        );
         const hits = raycaster.intersectObjects(targets, true);
         if (hits.length > 0) {
           let cursor: THREE.Object3D | null = hits[0].object;
@@ -1686,8 +1691,12 @@ export default function ToyBoard(props: BoardViewProps) {
         scoreO = makeScoreFigurine(3.45, -2.05, 2, "figurine-o.glb", PALETTE.pink, 1.7);
         scoreX.sibling = scoreO;
         scoreO.sibling = scoreX;
-        scoreX.animator.onIdleWaveStart = () => scoreO?.animator.notify("siblingWave");
-        scoreO.animator.onIdleWaveStart = () => scoreX?.animator.notify("siblingWave");
+        scoreX.animator.onIdleWaveStart = () => {
+          if (scoreO?.group.visible) scoreO.animator.notify("siblingWave");
+        };
+        scoreO.animator.onIdleWaveStart = () => {
+          if (scoreX?.group.visible) scoreX.animator.notify("siblingWave");
+        };
 
         // Instanced batching for all garden props across the 3 rings
         const swayAmounts: Partial<Record<PropKind, number>> = {
@@ -2520,8 +2529,23 @@ export default function ToyBoard(props: BoardViewProps) {
       const beat = beatRef.current();
 
       // Scorekeeper mascots: update reactions, idle life, look-at, micro-emotes
-      const updateScore = (entry: ScoreFigurine | null, target: number, accent: string) => {
+      const updateScore = (
+        entry: ScoreFigurine | null,
+        target: number,
+        accent: string,
+        visible: boolean
+      ) => {
         if (!entry) return;
+        const justAppeared = !entry.group.visible && visible;
+        entry.group.visible = visible;
+        entry.sprite.visible = visible;
+        if (!visible) {
+          entry.emoteSprite.visible = false;
+          return;
+        }
+        if (justAppeared) {
+          entry.animator.notify("menuWelcome");
+        }
         const anim = entry.animator;
         const inp = anim.input;
         if (target > entry.shown) {
@@ -2558,7 +2582,7 @@ export default function ToyBoard(props: BoardViewProps) {
         inp.idleEnabled = isMenu || (!gameOver && !inp.selectedByMe && sinceMove > 2.5);
 
         // Relative yaw to sibling figurine for friendly idle waves
-        if (entry.sibling) {
+        if (entry.sibling && entry.sibling.group.visible) {
           const sdx = entry.sibling.posX - entry.posX;
           const sdz = entry.sibling.posZ - entry.posZ;
           let sibYaw = Math.atan2(sdx, sdz) - azimuth;
@@ -2582,13 +2606,14 @@ export default function ToyBoard(props: BoardViewProps) {
           inp.butterflyActive = false;
         }
 
-        // Threat detection
+        // Threat detection: reserve panic "!" strictly for the side facing an immediate winning threat on its turn
         const threatenedNow = !gameOver && findThreatCell(p.board, opponent, threatProbe);
         const threatCell = threatProbe.cell;
+        const immediateThreat = threatenedNow && p.turn === entry.side;
         const threateningNow = !gameOver && findThreatCell(p.board, entry.side, threatProbe);
-        inp.threatened = threatenedNow;
+        inp.threatened = immediateThreat;
         inp.threatening = threateningNow;
-        if (threatenedNow && !entry.wasThreatened) {
+        if (immediateThreat && !entry.wasThreatened) {
           burst(entry.posX, GROUND_Y + 1.6, entry.posZ, 6, PALETTE.yellow, now);
           callbacksRef.current.onGameChime?.("threat");
         }
@@ -2598,7 +2623,7 @@ export default function ToyBoard(props: BoardViewProps) {
           burst(entry.posX, GROUND_Y + 1.5, entry.posZ, 8, accent, now);
           callbacksRef.current.onGameChime?.("blocked");
         }
-        entry.wasThreatened = threatenedNow;
+        entry.wasThreatened = immediateThreat;
 
         const rematchHoverNow = Boolean(propsRef.current.rematchHover);
         if (rematchHoverNow && !entry.wasRematchHover) anim.notify("rematchHoverStart");
@@ -2722,15 +2747,15 @@ export default function ToyBoard(props: BoardViewProps) {
             tmpEmoteWorld.y + 0.12 + progress * 0.16,
             tmpEmoteWorld.z
           );
-          entry.emoteSprite.scale.setScalar(0.56 * popScale);
+          entry.emoteSprite.scale.setScalar(0.64 * popScale);
           (entry.emoteSprite.material as THREE.SpriteMaterial).opacity = Math.max(0, Math.min(1, alpha));
         } else {
           entry.emoteSprite.visible = false;
         }
       };
 
-      updateScore(scoreX, p.score.x, PALETTE.blue);
-      updateScore(scoreO, p.score.o, PALETTE.pink);
+      updateScore(scoreX, p.score.x, PALETTE.blue, propsRef.current.showFigurineX !== false);
+      updateScore(scoreO, p.score.o, PALETTE.pink, propsRef.current.showFigurineO !== false);
 
       renderer.render(scene, camera);
     };
@@ -2801,7 +2826,12 @@ export default function ToyBoard(props: BoardViewProps) {
   }, [props.resetViewSignal]);
 
   return (
-    <div className={`board-host${props.variant === "menu" ? " board-host--menu" : ""}`} ref={hostRef}>
+    <div
+      className={`board-host${props.variant === "menu" ? " board-host--menu" : ""}`}
+      ref={hostRef}
+      data-figurine-x={props.showFigurineX !== false}
+      data-figurine-o={props.showFigurineO !== false}
+    >
       {loadError && (
         <div className="board-error" role="alert">
           Could not load the 3D garden models. Refresh to try again.

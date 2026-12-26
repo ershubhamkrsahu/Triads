@@ -57,11 +57,16 @@ export function saveName(name: string) {
   window.dispatchEvent(new Event("triad-identity"));
 }
 
-async function post<T>(url: string, body: Record<string, unknown>): Promise<T> {
+async function post<T>(
+  url: string,
+  body: Record<string, unknown>,
+  keepalive = false
+): Promise<T> {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    keepalive,
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -93,9 +98,11 @@ export const onlineApi = {
       playerId: identity.id,
     }),
   leave: (identity: OnlineIdentity, code: string) =>
-    post<{ ok: true }>(`/api/online/rooms/${encodeURIComponent(code)}/leave`, {
-      playerId: identity.id,
-    }),
+    post<{ ok: true }>(
+      `/api/online/rooms/${encodeURIComponent(code)}/leave`,
+      { playerId: identity.id },
+      true
+    ),
 };
 
 export function seatOf(snapshot: RoomSnapshot | null, id: string): Player | null {

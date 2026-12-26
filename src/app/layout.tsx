@@ -6,6 +6,7 @@ import "./tailwind.css";
 import { PlayerProvider } from "@/providers/PlayerProvider";
 import { AudioProvider } from "@/providers/AudioProvider";
 import PlayerModals from "@/components/PlayerModals";
+import CookieNotice from "@/components/CookieNotice";
 import { getSiteUrl } from "@/lib/site-url";
 
 const fraunces = Fraunces({
@@ -33,6 +34,9 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   applicationName: "Triad",
+  alternates: {
+    canonical: "/",
+  },
   title: {
     default: "Triad — Three pieces · Infinite hops",
     template: "%s · Triad",
@@ -71,6 +75,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AudioProvider>
             {children}
             <PlayerModals />
+            <CookieNotice />
           </AudioProvider>
         </PlayerProvider>
       </body>

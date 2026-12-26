@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import TriadAvatar from "./TriadAvatar";
+import { IconRingToken, IconXToken } from "./icons/TriadIcons";
 import { usePlayer } from "@/hooks/usePlayer";
 import { OPACITY_FADE, panelReveal, SPRING_GENTLE } from "@/lib/motion";
 
@@ -112,8 +113,12 @@ function SignInModal() {
         <X size={18} aria-hidden="true" />
       </button>
       <div className="signin-modal__art" aria-hidden="true">
-        <div className="signin-medallion signin-medallion--blue">+</div>
-        <div className="signin-medallion signin-medallion--pink">O</div>
+        <div className="signin-medallion signin-medallion--blue">
+          <IconXToken />
+        </div>
+        <div className="signin-medallion signin-medallion--pink">
+          <IconRingToken />
+        </div>
         <Sparkles className="signin-spark signin-spark--one" size={20} />
         <Sparkles className="signin-spark signin-spark--two" size={14} />
       </div>
@@ -392,7 +397,7 @@ function ProfileModal() {
                 </div>
               </div>
               <div className="profile-loadout__item">
-                <span className="profile-swatch profile-swatch--piece" aria-hidden="true">+O</span>
+                <span className="profile-swatch profile-swatch--piece" aria-hidden="true">×○</span>
                 <div>
                   <small>Piece skin</small>
                   <strong>{PIECE_NAMES[player.equippedPieceSkin] ?? player.equippedPieceSkin}</strong>

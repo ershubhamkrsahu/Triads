@@ -45,6 +45,11 @@ export interface RoomSnapshot {
   ranked: boolean;
 }
 
+export interface RoomPushPayload {
+  snapshot: RoomSnapshot;
+  version: number;
+}
+
 export interface RoomLastResult {
   eloDeltaX: number;
   eloDeltaO: number;
@@ -86,7 +91,7 @@ type OnlineRoomRecord = {
 };
 
 const globalStore = globalThis as typeof globalThis & {
-  __triadRoomListeners?: Map<string, Set<(snapshot: RoomSnapshot) => void>>;
+  __triadRoomListeners?: Map<string, Set<(payload: RoomPushPayload) => void>>;
   __triadLastPruneAt?: number;
 };
 
@@ -100,6 +105,15 @@ function getListenersMap() {
     globalStore.__triadRoomListeners = new Map();
   }
   return globalStore.__triadRoomListeners;
+}
+
+function isPrismaError(err: unknown, code: string): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: string }).code === code
+  );
 }
 
 function randomCode(): string {
@@ -210,19 +224,26 @@ export function snapshotOf(room: Room): RoomSnapshot {
 function emitLocal(room: Room) {
   const listeners = getListenersMap().get(room.code);
   if (!listeners || listeners.size === 0) return;
-  const snapshot = snapshotOf(room);
+  const payload: RoomPushPayload = {
+    snapshot: snapshotOf(room),
+    version: room.version,
+  };
   for (const listener of listeners) {
     try {
-      listener(snapshot);
+      listener(payload);
     } catch {
       // ignore failed listener
     }
   }
 }
 
-async function pruneExpired(force = false) {
+export async function pruneExpired(force = false) {
   const now = Date.now();
-  if (!force && globalStore.__triadLastPruneAt && now - globalStore.__triadLastPruneAt < PRUNE_INTERVAL_MS) {
+  if (
+    !force &&
+    globalStore.__triadLastPruneAt &&
+    now - globalStore.__triadLastPruneAt < PRUNE_INTERVAL_MS
+  ) {
     return;
   }
   globalStore.__triadLastPruneAt = now;
@@ -246,7 +267,6 @@ export async function createRoom(
   withQueue: boolean,
   profile?: SeatProfileInput | null
 ): Promise<RoomSnapshot> {
-  await pruneExpired(withQueue);
   const now = Date.now();
   const info = makePlayerInfo(id, name, now, profile);
   const initial = initialState();
@@ -275,9 +295,7 @@ export async function createRoom(
       });
       return snapshotOf(parseRoom(row));
     } catch (err) {
-      const isUnique =
-        typeof err === "object" && err !== null && "code" in err && (err as { code?: string }).code === "P2002";
-      if (!isUnique || attempt === 9) throw err;
+      if (!isPrismaError(err, "P2002") || attempt === 9) throw err;
     }
   }
 
@@ -290,7 +308,6 @@ export async function joinRoom(
   name: string,
   profile?: SeatProfileInput | null
 ): Promise<RoomSnapshot | null> {
-  await pruneExpired();
   const code = codeRaw.trim().toUpperCase();
   if (!code) return null;
 
@@ -327,26 +344,25 @@ export async function joinRoom(
       return null;
     }
 
-    const updated = await prisma.onlineRoom.updateMany({
-      where: { code, version: row.version },
-      data: {
-        seat1Id: nextSeat1Id,
-        seat2Id: nextSeat2Id,
-        seat1Json: nextSeat1 ? JSON.stringify(nextSeat1) : null,
-        seat2Json: nextSeat2 ? JSON.stringify(nextSeat2) : null,
-        rematchVotesJson: JSON.stringify(nextRematch),
-        inQueue: nextInQueue,
-        lastActivity: new Date(now),
-        version: { increment: 1 },
-      },
-    });
-
-    if (updated.count === 1) {
-      const fresh = await prisma.onlineRoom.findUnique({ where: { code } });
-      if (!fresh) return null;
-      const parsed = parseRoom(fresh);
+    try {
+      const updated = await prisma.onlineRoom.update({
+        where: { code, version: row.version },
+        data: {
+          seat1Id: nextSeat1Id,
+          seat2Id: nextSeat2Id,
+          seat1Json: nextSeat1 ? JSON.stringify(nextSeat1) : null,
+          seat2Json: nextSeat2 ? JSON.stringify(nextSeat2) : null,
+          rematchVotesJson: JSON.stringify(nextRematch),
+          inQueue: nextInQueue,
+          lastActivity: new Date(now),
+          version: { increment: 1 },
+        },
+      });
+      const parsed = parseRoom(updated);
       emitLocal(parsed);
       return snapshotOf(parsed);
+    } catch (err) {
+      if (!isPrismaError(err, "P2025")) throw err;
     }
   }
 
@@ -368,7 +384,6 @@ export async function matchmake(
   name: string,
   profile?: SeatProfileInput | null
 ): Promise<RoomSnapshot> {
-  await pruneExpired(true);
   await cancelMatch(id);
 
   const now = Date.now();
@@ -389,30 +404,28 @@ export async function matchmake(
     if (profile?.userId && hostSeat?.userId === profile.userId) continue;
 
     const guestInfo = makePlayerInfo(id, name, now, profile);
-    const claimed = await prisma.onlineRoom.updateMany({
-      where: {
-        code: candidate.code,
-        seat2Id: null,
-        inQueue: true,
-        version: candidate.version,
-      },
-      data: {
-        seat2Id: id,
-        seat2Json: JSON.stringify(guestInfo),
-        inQueue: false,
-        rematchVotesJson: "[]",
-        lastActivity: new Date(now),
-        version: { increment: 1 },
-      },
-    });
-
-    if (claimed.count === 1) {
-      const fresh = await prisma.onlineRoom.findUnique({ where: { code: candidate.code } });
-      if (fresh) {
-        const parsed = parseRoom(fresh);
-        emitLocal(parsed);
-        return snapshotOf(parsed);
-      }
+    try {
+      const updated = await prisma.onlineRoom.update({
+        where: {
+          code: candidate.code,
+          seat2Id: null,
+          inQueue: true,
+          version: candidate.version,
+        },
+        data: {
+          seat2Id: id,
+          seat2Json: JSON.stringify(guestInfo),
+          inQueue: false,
+          rematchVotesJson: "[]",
+          lastActivity: new Date(now),
+          version: { increment: 1 },
+        },
+      });
+      const parsed = parseRoom(updated);
+      emitLocal(parsed);
+      return snapshotOf(parsed);
+    } catch (err) {
+      if (!isPrismaError(err, "P2025")) throw err;
     }
   }
 
@@ -433,6 +446,22 @@ export async function getRoomSnapshot(
   }
   const room = parseRoom(row);
   return { ...snapshotOf(room), seat: getSeat(room, id) };
+}
+
+export async function getRoomVersion(
+  codeRaw: string
+): Promise<{ version: number; expired: boolean } | null> {
+  const code = codeRaw.trim().toUpperCase();
+  const row = await prisma.onlineRoom.findUnique({
+    where: { code },
+    select: { version: true, lastActivity: true },
+  });
+  if (!row) return null;
+  const expired = Date.now() - row.lastActivity.getTime() > ROOM_TTL_MS;
+  if (expired) {
+    await prisma.onlineRoom.deleteMany({ where: { code } }).catch(() => undefined);
+  }
+  return { version: row.version, expired };
 }
 
 export async function getRoomStreamState(
@@ -476,8 +505,6 @@ async function recordFinishedRoom(room: Room): Promise<Room> {
   if (!x || !o) return room;
   if (!room.state.winner && !room.state.draw) return room;
 
-  // Atomically claim result recording so parallel /move and /complete requests
-  // never apply duplicate Elo deltas or MatchHistory entries.
   const claim = await prisma.onlineRoom.updateMany({
     where: {
       code: room.code,
@@ -540,7 +567,6 @@ export async function applyOnlineMove(
   cell: Cell,
   from?: Cell | null
 ): Promise<RoomSnapshot | null> {
-  await pruneExpired();
   const code = codeRaw.trim().toUpperCase();
   const row = await prisma.onlineRoom.findUnique({ where: { code } });
   if (!row) return null;
@@ -568,26 +594,27 @@ export async function applyOnlineMove(
   if (nextState === room.state) return snapshotOf(room);
   const finished = Boolean(nextState.winner || nextState.draw);
 
-  const updated = await prisma.onlineRoom.updateMany({
-    where: { code, version: row.version },
-    data: {
-      stateJson: JSON.stringify(nextState),
-      rematchVotesJson: "[]",
-      lastActivity: new Date(),
-      version: { increment: 1 },
-    },
-  });
-
-  const currentRow = await prisma.onlineRoom.findUnique({ where: { code } });
-  if (!currentRow) return null;
-  let currentRoom = parseRoom(currentRow);
-
-  if (updated.count === 1 && finished) {
-    currentRoom = await recordFinishedRoom(currentRoom);
+  try {
+    const updated = await prisma.onlineRoom.update({
+      where: { code, version: row.version },
+      data: {
+        stateJson: JSON.stringify(nextState),
+        rematchVotesJson: "[]",
+        lastActivity: new Date(),
+        version: { increment: 1 },
+      },
+    });
+    let currentRoom = parseRoom(updated);
+    if (finished) {
+      currentRoom = await recordFinishedRoom(currentRoom);
+    }
+    emitLocal(currentRoom);
+    return snapshotOf(currentRoom);
+  } catch (err) {
+    if (!isPrismaError(err, "P2025")) throw err;
+    const fresh = await prisma.onlineRoom.findUnique({ where: { code } });
+    return fresh ? snapshotOf(parseRoom(fresh)) : null;
   }
-
-  emitLocal(currentRoom);
-  return snapshotOf(currentRoom);
 }
 
 function handleCellClickWithSource(state: GameState, from: Cell | null, to: Cell): GameState {
@@ -614,26 +641,25 @@ export async function voteRematch(codeRaw: string, id: string): Promise<RoomSnap
       ? { ...initialState(), turn: 1 as Player }
       : room.state;
 
-    const updated = await prisma.onlineRoom.updateMany({
-      where: { code, version: row.version },
-      data: {
-        stateJson: JSON.stringify(nextState),
-        rematchVotesJson: JSON.stringify(startNextRound ? [] : nextVotes),
-        round: startNextRound ? room.round + 1 : room.round,
-        recordedResult: startNextRound ? false : room.recordedResult,
-        lastResultJson: startNextRound ? null : row.lastResultJson,
-        startedAt: startNextRound ? new Date() : row.startedAt,
-        lastActivity: new Date(),
-        version: { increment: 1 },
-      },
-    });
-
-    if (updated.count === 1) {
-      const fresh = await prisma.onlineRoom.findUnique({ where: { code } });
-      if (!fresh) return null;
-      const parsed = parseRoom(fresh);
+    try {
+      const updated = await prisma.onlineRoom.update({
+        where: { code, version: row.version },
+        data: {
+          stateJson: JSON.stringify(nextState),
+          rematchVotesJson: JSON.stringify(startNextRound ? [] : nextVotes),
+          round: startNextRound ? room.round + 1 : room.round,
+          recordedResult: startNextRound ? false : room.recordedResult,
+          lastResultJson: startNextRound ? null : row.lastResultJson,
+          startedAt: startNextRound ? new Date() : row.startedAt,
+          lastActivity: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      const parsed = parseRoom(updated);
       emitLocal(parsed);
       return snapshotOf(parsed);
+    } catch (err) {
+      if (!isPrismaError(err, "P2025")) throw err;
     }
   }
 
@@ -662,26 +688,25 @@ export async function leaveRoom(codeRaw: string, id: string): Promise<RoomSnapsh
       return snapshotOf({ ...room, seats: { 1: null, 2: null }, rematchVotes: [] });
     }
 
-    const updated = await prisma.onlineRoom.updateMany({
-      where: { code, version: row.version },
-      data: {
-        seat1Id: nextSeat1Id,
-        seat2Id: nextSeat2Id,
-        seat1Json: nextSeat1 ? JSON.stringify(nextSeat1) : null,
-        seat2Json: nextSeat2 ? JSON.stringify(nextSeat2) : null,
-        rematchVotesJson: "[]",
-        inQueue: false,
-        lastActivity: new Date(),
-        version: { increment: 1 },
-      },
-    });
-
-    if (updated.count === 1) {
-      const fresh = await prisma.onlineRoom.findUnique({ where: { code } });
-      if (!fresh) return null;
-      const parsed = parseRoom(fresh);
+    try {
+      const updated = await prisma.onlineRoom.update({
+        where: { code, version: row.version },
+        data: {
+          seat1Id: nextSeat1Id,
+          seat2Id: nextSeat2Id,
+          seat1Json: nextSeat1 ? JSON.stringify(nextSeat1) : null,
+          seat2Json: nextSeat2 ? JSON.stringify(nextSeat2) : null,
+          rematchVotesJson: "[]",
+          inQueue: false,
+          lastActivity: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      const parsed = parseRoom(updated);
       emitLocal(parsed);
       return snapshotOf(parsed);
+    } catch (err) {
+      if (!isPrismaError(err, "P2025")) throw err;
     }
   }
 
@@ -714,18 +739,11 @@ export async function completeRoomForPlayer(codeRaw: string, id: string) {
   };
 }
 
-export async function subscribe(
+export function subscribeLocal(
   codeRaw: string,
-  id: string,
-  listener: (snapshot: RoomSnapshot) => void
-): Promise<(() => void) | null> {
+  listener: (payload: RoomPushPayload) => void
+): () => void {
   const code = codeRaw.trim().toUpperCase();
-  const row = await prisma.onlineRoom.findUnique({ where: { code } });
-  if (!row) return null;
-  const room = parseRoom(row);
-  const seat = getSeat(room, id);
-  if (!seat) return null;
-
   const listenersMap = getListenersMap();
   let set = listenersMap.get(code);
   if (!set) {
@@ -738,4 +756,17 @@ export async function subscribe(
     set?.delete(listener);
     if (set && set.size === 0) listenersMap.delete(code);
   };
+}
+
+export async function subscribe(
+  codeRaw: string,
+  id: string,
+  listener: (snapshot: RoomSnapshot) => void
+): Promise<(() => void) | null> {
+  const code = codeRaw.trim().toUpperCase();
+  const row = await prisma.onlineRoom.findUnique({ where: { code } });
+  if (!row) return null;
+  const room = parseRoom(row);
+  if (!getSeat(room, id)) return null;
+  return subscribeLocal(code, ({ snapshot }) => listener(snapshot));
 }

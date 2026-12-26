@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import {
   getRoomStreamState,
+  getRoomVersion,
   sanitizeId,
-  subscribe,
+  subscribeLocal,
   type RoomSnapshot,
 } from "@/lib/server/rooms";
 
@@ -24,23 +25,25 @@ export async function GET(request: Request, { params }: Context) {
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
-  let dbPoll: ReturnType<typeof setInterval> | null = null;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let lifetime: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
   let lastVersion = initial.version;
+  let lastMatched = initial.snapshot.matched;
+  let lastFinished = Boolean(initial.snapshot.state.winner || initial.snapshot.state.draw);
   let lastPayload = "";
 
   const cleanup = () => {
     if (closed) return;
     closed = true;
     if (heartbeat) clearInterval(heartbeat);
-    if (dbPoll) clearInterval(dbPoll);
+    if (pollTimer) clearTimeout(pollTimer);
     if (lifetime) clearTimeout(lifetime);
     unsubscribe?.();
   };
 
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
+    start(controller) {
       const enqueue = (chunk: string) => {
         if (closed) return;
         try {
@@ -50,75 +53,80 @@ export async function GET(request: Request, { params }: Context) {
         }
       };
 
+      const closeStream = () => {
+        cleanup();
+        try {
+          controller.close();
+        } catch {
+          // already closed
+        }
+      };
+
       const sendRoom = (snapshot: RoomSnapshot) => {
+        lastMatched = snapshot.matched;
+        lastFinished = Boolean(snapshot.state.winner || snapshot.state.draw);
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastPayload) return;
         lastPayload = serialized;
         enqueue(`event: room\ndata: ${serialized}\n\n`);
       };
 
-      enqueue("retry: 800\n\n");
+      enqueue("retry: 250\n\n");
       sendRoom(initial.snapshot);
 
-      unsubscribe = await subscribe(code, id, sendRoom);
-      if (closed || request.signal.aborted) {
-        cleanup();
-        return;
-      }
-      if (!unsubscribe) {
-        enqueue(`event: error\ndata: ${JSON.stringify({ message: "Room not found or you are not seated" })}\n\n`);
-        cleanup();
-        try {
-          controller.close();
-        } catch {
-          // already closed
-        }
-        return;
-      }
+      unsubscribe = subscribeLocal(code, ({ snapshot, version }) => {
+        if (version >= lastVersion) lastVersion = version;
+        sendRoom(snapshot);
+      });
 
-      let polling = false;
-      dbPoll = setInterval(() => {
-        if (closed || polling) return;
-        polling = true;
-        void getRoomStreamState(code, id)
-          .then((next) => {
+      const nextIntervalMs = () => {
+        if (lastMatched && !lastFinished) return 140;
+        if (!lastMatched) return 220;
+        return 480;
+      };
+
+      const schedulePoll = () => {
+        if (closed) return;
+        pollTimer = setTimeout(async () => {
+          if (closed) return;
+          try {
+            const ver = await getRoomVersion(code);
             if (closed) return;
-            if (!next || next.seat === null) {
+            if (!ver || ver.expired) {
               enqueue(
                 `event: error\ndata: ${JSON.stringify({ message: "Room closed" })}\n\n`
               );
-              cleanup();
-              try {
-                controller.close();
-              } catch {
-                // already closed
-              }
+              closeStream();
               return;
             }
-            if (next.version !== lastVersion) {
+            if (ver.version !== lastVersion) {
+              const next = await getRoomStreamState(code, id);
+              if (closed) return;
+              if (!next || next.seat === null) {
+                enqueue(
+                  `event: error\ndata: ${JSON.stringify({ message: "Room closed" })}\n\n`
+                );
+                closeStream();
+                return;
+              }
               lastVersion = next.version;
               sendRoom(next.snapshot);
             }
-          })
-          .catch(() => undefined)
-          .finally(() => {
-            polling = false;
-          });
-      }, 850);
+          } catch {
+            // Transient DB blip; retry next tick
+          }
+          schedulePoll();
+        }, nextIntervalMs());
+      };
+
+      schedulePoll();
 
       heartbeat = setInterval(() => {
         enqueue(": ping\n\n");
       }, 15_000);
 
       // End cleanly before serverless timeout so EventSource auto-reconnects seamlessly.
-      lifetime = setTimeout(() => {
-        cleanup();
-        try {
-          controller.close();
-        } catch {
-          // already closed
-        }
-      }, 45_000);
+      lifetime = setTimeout(closeStream, 50_000);
 
       request.signal.addEventListener("abort", cleanup, { once: true });
     },

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Volume2, VolumeX } from "lucide-react";
 import ToyBoard from "./ToyBoard";
 import OnlinePanel from "./OnlinePanel";
 import SiteHeader from "./SiteHeader";
@@ -97,7 +98,7 @@ export default function GameShell({
   const guestPromptedRef = useRef(false);
   const actionAppliedRef = useRef(false);
   const reduced = useReducedMotion();
-  const { playChime, setCelebrating } = useAudio();
+  const { playChime, setCelebrating, muted, toggleMute } = useAudio();
   const { player, refresh, updateLocalPlayer, openSignIn } = usePlayer();
   const handleInviteJoined = useCallback(() => setMode("online"), []);
   const online = useOnlineRoom({ onInviteJoined: handleInviteJoined });
@@ -160,6 +161,10 @@ export default function GameShell({
   const isAiThinking = mode === "ai" && state.turn === 2 && !state.winner && !state.draw;
   const canUndo = mode !== "online" && state.history.length > 0 && !isAiThinking;
   const canRedo = mode !== "online" && redoStack.length > 0 && !isAiThinking;
+  const showFigurineX =
+    mode === "online" ? (online.snapshot ? Boolean(online.snapshot.seats[1]) : true) : true;
+  const showFigurineO =
+    mode === "online" ? (online.snapshot ? Boolean(online.snapshot.seats[2]) : false) : true;
 
   const gameKey =
     mode === "online" && online.snapshot
@@ -534,12 +539,13 @@ export default function GameShell({
       return { color, label: `${tideName} · Thinking…`, showCancel: false };
     }
     const who = displayState.turn === 1 ? solName : tideName;
+    const tokenMark = displayState.turn === 1 ? "X" : "O";
     const step =
       effectivePhase === "place"
         ? `Place ${turnCoins.length + 1}/3`
         : effectivePhase === "select"
-          ? "Hop a piece"
-          : "Tap an open tile";
+          ? `Pick an ${tokenMark} piece to hop`
+          : "Tap any empty tile";
     return {
       color,
       label: `${who} · ${step}`,
@@ -594,8 +600,12 @@ export default function GameShell({
             ))}
           </span>
         </span>
-        <span className="player-pill__score tnum" aria-label={`Score ${scoreValue}`}>
-          {scoreValue}
+        <span
+          className="player-pill__score tnum"
+          aria-label={`${scoreValue} ${scoreValue === 1 ? "win" : "wins"}`}
+        >
+          <span className="player-pill__score-num">{scoreValue}</span>
+          <span className="player-pill__score-unit">{scoreValue === 1 ? "win" : "wins"}</span>
         </span>
       </div>
     );
@@ -634,6 +644,8 @@ export default function GameShell({
             }}
             onBoardDrag={() => setCameraInteracted(true)}
             rematchHover={rematchHover}
+            showFigurineX={showFigurineX}
+            showFigurineO={showFigurineO}
             onFigurinePoke={(p) => playChime(displayState.winner === p ? "cheer" : "poke")}
             onGameChime={(kind) => playChime(kind)}
           />
@@ -873,68 +885,86 @@ export default function GameShell({
           </AnimatePresence>
         </aside>
 
-        {/* Bottom-center whisper-clean turn prompt */}
-        <footer
-          className={`toast-bar status-bar toast-bar--${status.color}`}
-          role="status"
-          aria-live="polite"
-        >
-          <span className="toast-bar__dot" aria-hidden="true" />
-          <strong className="toast-bar__title">{status.label}</strong>
-          {status.showCancel && (
+        {/* Unified cohesive bottom command dock (status + 5 labeled tactile controls) */}
+        <div className="hud-command-bar">
+          <footer
+            className={`toast-bar status-bar toast-bar--${status.color}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="toast-bar__group">
+              <span className="toast-bar__dot" aria-hidden="true" />
+              <strong className="toast-bar__title">{status.label}</strong>
+            </span>
+            {status.showCancel && (
+              <button
+                type="button"
+                className="toast-bar__action"
+                onClick={() => setLocalSelected(null)}
+              >
+                Switch piece
+              </button>
+            )}
+            <span className="toast-bar__meta tnum">
+              Move {displayState.moveCount} · Round {roundNumber}
+            </span>
+          </footer>
+
+          <div className="hud-dock-pill" role="group" aria-label="Board controls">
             <button
               type="button"
-              className="toast-bar__action"
-              onClick={() => setLocalSelected(null)}
+              className="hud-circle-btn"
+              onClick={handleUndo}
+              disabled={!canUndo}
+              aria-label="Undo"
+              data-tip="Undo · U"
             >
-              Switch piece
+              <IconUndo />
+              <span className="hud-btn-label">Undo</span>
             </button>
-          )}
-          <span className="toast-bar__meta tnum">
-            M{displayState.moveCount} · R{roundNumber}
-          </span>
-        </footer>
-
-        {/* Bottom-right unified floating pill of circular tactile controls */}
-        <div className="hud-dock-pill" role="group" aria-label="Board controls">
-          <button
-            type="button"
-            className="hud-circle-btn"
-            onClick={handleUndo}
-            disabled={!canUndo}
-            aria-label="Undo"
-            data-tip="Undo · U"
-          >
-            <IconUndo />
-          </button>
-          <button
-            type="button"
-            className="hud-circle-btn"
-            onClick={handleRedo}
-            disabled={!canRedo}
-            aria-label="Redo"
-            data-tip="Redo · Y"
-          >
-            <IconRedo />
-          </button>
-          <button
-            type="button"
-            className="hud-circle-btn"
-            onClick={handleResetView}
-            aria-label="Reset View"
-            data-tip="Reset View · R"
-          >
-            <IconRotateCamera />
-          </button>
-          <button
-            type="button"
-            className="hud-circle-btn hud-circle-btn--accent"
-            onClick={handleReset}
-            aria-label="Restart"
-            data-tip="Restart · N"
-          >
-            <IconRestart />
-          </button>
+            <button
+              type="button"
+              className="hud-circle-btn"
+              onClick={handleRedo}
+              disabled={!canRedo}
+              aria-label="Redo"
+              data-tip="Redo · Y"
+            >
+              <IconRedo />
+              <span className="hud-btn-label">Redo</span>
+            </button>
+            <button
+              type="button"
+              className="hud-circle-btn"
+              onClick={handleResetView}
+              aria-label="Reset View"
+              data-tip="Reset View · R"
+            >
+              <IconRotateCamera />
+              <span className="hud-btn-label">View</span>
+            </button>
+            <button
+              type="button"
+              className={`hud-circle-btn${muted ? " is-muted" : ""}`}
+              onClick={toggleMute}
+              aria-label={muted ? "Unmute sound" : "Mute sound"}
+              aria-pressed={muted}
+              data-tip={muted ? "Unmute · M" : "Mute · M"}
+            >
+              {muted ? <VolumeX size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}
+              <span className="hud-btn-label">{muted ? "Muted" : "Sound"}</span>
+            </button>
+            <button
+              type="button"
+              className="hud-circle-btn hud-circle-btn--reset"
+              onClick={handleReset}
+              aria-label="Restart"
+              data-tip="Restart · N"
+            >
+              <IconRestart />
+              <span className="hud-btn-label">Restart</span>
+            </button>
+          </div>
         </div>
       </section>
 

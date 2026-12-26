@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Check, ChevronDown, Swords, Target, Trophy, X } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
-import MenuGarden from "@/components/MenuGarden";
 import TriadWordmark from "@/components/TriadWordmark";
 import {
   IconCoin,
@@ -28,6 +28,10 @@ import {
   TAP_PRESS,
   panelReveal,
 } from "@/lib/motion";
+
+const MenuGarden = dynamic(() => import("@/components/MenuGarden"), {
+  ssr: false,
+});
 
 const QUEST_ICONS: Record<string, typeof Trophy> = {
   WIN_ONLINE_1: Trophy,
@@ -281,24 +285,9 @@ export default function MainMenu() {
               : { duration: 0.5, ease: EASE_OUT_EXPO, delay: ENTRANCE.title + 0.08 }
           }
         >
-          Three pieces · Infinite hops
+          Three pieces · Infinite hops · Free &amp; instant
         </motion.p>
       </section>
-
-      <button
-        type="button"
-        className="quest-toggle"
-        aria-expanded={questsOpen}
-        aria-controls="daily-quests"
-        onClick={() => {
-          playChime("click");
-          setQuestsOpen((value) => !value);
-        }}
-      >
-        <IconQuests size={15} />
-        <span>Quests</span>
-        {claimable > 0 && <i className="quest-toggle__dot tnum">{claimable}</i>}
-      </button>
 
       <aside
         id="daily-quests"
@@ -403,7 +392,7 @@ export default function MainMenu() {
             >
               <DockTileFace
                 title="VS AI"
-                sub="Solo match"
+                sub="Pick difficulty"
                 icon={<ModeAiIcon />}
                 trailing={
                   <ChevronDown
@@ -435,6 +424,31 @@ export default function MainMenu() {
             </motion.div>
           ))}
         </motion.div>
+
+        <footer className="menu-legal-row" aria-label="Quests, privacy, and contact">
+          <button
+            type="button"
+            className={`menu-utility-btn${questsOpen ? " is-open" : ""}`}
+            aria-expanded={questsOpen}
+            aria-controls="daily-quests"
+            onClick={() => {
+              playChime("click");
+              setQuestsOpen((value) => !value);
+            }}
+          >
+            <IconQuests size={14} />
+            <span>Quests</span>
+            {claimable > 0 && <i className="quest-toggle__dot tnum">{claimable}</i>}
+          </button>
+          <span aria-hidden="true">·</span>
+          <Link href="/privacy" className="menu-utility-link">
+            Privacy &amp; Cookies
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link href="/privacy#contact" className="menu-utility-link">
+            Contact
+          </Link>
+        </footer>
       </div>
     </main>
   );

@@ -5,11 +5,9 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
-  Award,
   Crown,
   Flame,
   Globe2,
-  Medal,
   RefreshCw,
   Sparkles,
   Star,
@@ -27,6 +25,8 @@ import { formatNumber, nextRankProgress } from "@/lib/ranks";
 import { EASE_OUT_EXPO } from "@/lib/motion";
 
 type Filter = "global" | "friends" | "regional" | "all-time";
+type Scope = "global" | "friends" | "regional";
+type Timeframe = "season" | "all-time";
 type Mode = "1v1" | "vs-computer";
 
 interface Entry {
@@ -58,18 +58,11 @@ interface BoardResponse {
   me: Entry | null;
 }
 
-const FILTERS: Array<{ id: Filter; label: string; icon: typeof Globe2 }> = [
+const SCOPES: Array<{ id: Scope; label: string; icon: typeof Globe2 }> = [
   { id: "global", label: "Global", icon: Globe2 },
   { id: "friends", label: "Friends", icon: Users },
   { id: "regional", label: "Regional", icon: Star },
-  { id: "all-time", label: "All-Time", icon: Flame },
 ];
-
-const PODIUM_META = [
-  { className: "podium--gold", icon: Crown },
-  { className: "podium--silver", icon: Medal },
-  { className: "podium--bronze", icon: Award },
-] as const;
 
 function EmptyState({ filter, onReset }: { filter: Filter; onReset: () => void }) {
   return (
@@ -125,8 +118,10 @@ function RowSkeleton() {
 export default function LeaderboardPage() {
   const { player, openSignIn } = usePlayer();
   const reduced = useReducedMotion();
-  const [filter, setFilter] = useState<Filter>("global");
+  const [scope, setScope] = useState<Scope>("global");
+  const [timeframe, setTimeframe] = useState<Timeframe>("season");
   const [mode, setMode] = useState<Mode>("1v1");
+  const filter: Filter = timeframe === "all-time" ? "all-time" : scope;
   const [entries, setEntries] = useState<Entry[]>([]);
   const [me, setMe] = useState<Entry | null>(null);
   const [total, setTotal] = useState(0);
@@ -192,7 +187,6 @@ export default function LeaderboardPage() {
     void fetchPage(page + 1, false);
   };
 
-  const topThree = entries.slice(0, 3);
   const currentElo = me?.elo ?? player?.elo ?? 1000;
   const progress = nextRankProgress(currentElo);
   const displayMe: Entry | null =
@@ -246,17 +240,20 @@ export default function LeaderboardPage() {
           </div>
 
           <div className="lb-controls" aria-label="Leaderboard filters">
-            <div className="lb-filters" role="group" aria-label="Leaderboard filter">
-              {FILTERS.map((item) => {
+            <div className="lb-filters" role="group" aria-label="Scope">
+              {SCOPES.map((item) => {
                 const Icon = item.icon;
-                const selected = filter === item.id;
+                const selected = timeframe === "season" && scope === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     className={`lb-filter${selected ? " is-active" : ""}`}
                     aria-pressed={selected}
-                    onClick={() => setFilter(item.id)}
+                    onClick={() => {
+                      setScope(item.id);
+                      setTimeframe("season");
+                    }}
                   >
                     <Icon size={14} aria-hidden="true" />
                     <span>{item.label}</span>
@@ -264,17 +261,30 @@ export default function LeaderboardPage() {
                 );
               })}
             </div>
-            <label className="lb-select">
-              <Sparkles size={14} aria-hidden="true" />
-              <select
-                aria-label="Mode"
-                value={mode}
-                onChange={(event) => setMode(event.target.value as Mode)}
+            <div className="lb-filters-pair">
+              <button
+                type="button"
+                className={`lb-filter lb-filter--peak${timeframe === "all-time" ? " is-active" : ""}`}
+                aria-pressed={timeframe === "all-time"}
+                onClick={() =>
+                  setTimeframe((prev) => (prev === "all-time" ? "season" : "all-time"))
+                }
               >
-                <option value="1v1">1v1 Online</option>
-                <option value="vs-computer">Vs Computer</option>
-              </select>
-            </label>
+                <Flame size={14} aria-hidden="true" />
+                <span>All-Time Peak</span>
+              </button>
+              <label className="lb-select">
+                <Sparkles size={14} aria-hidden="true" />
+                <select
+                  aria-label="Mode"
+                  value={mode}
+                  onChange={(event) => setMode(event.target.value as Mode)}
+                >
+                  <option value="1v1">1v1 Online</option>
+                  <option value="vs-computer">Vs Computer</option>
+                </select>
+              </label>
+            </div>
           </div>
         </motion.header>
 
@@ -316,7 +326,7 @@ export default function LeaderboardPage() {
             </div>
             <span className="lb-progress__caption tnum">
               {progress.nextLabel
-                ? `${formatNumber(progress.remaining)} Elo to ${progress.nextLabel}`
+                ? `${formatNumber(progress.floor)}–${formatNumber(progress.threshold)} · ${formatNumber(progress.remaining)} Elo to ${progress.nextLabel}`
                 : "Peak rank reached"}
             </span>
           </div>
@@ -327,7 +337,7 @@ export default function LeaderboardPage() {
           )}
         </motion.div>
 
-        <div className="lb-grid">
+        <div className="lb-grid lb-grid--single">
           <motion.section
             className="lb-stoneware-sheet"
             aria-label="Player rankings"
@@ -345,7 +355,13 @@ export default function LeaderboardPage() {
                 </button>
               </div>
             ) : !loading && entries.length === 0 ? (
-              <EmptyState filter={filter} onReset={() => setFilter("global")} />
+              <EmptyState
+                filter={filter}
+                onReset={() => {
+                  setScope("global");
+                  setTimeframe("season");
+                }}
+              />
             ) : (
               <>
                 <div className="lb-table-scroll">
@@ -360,7 +376,7 @@ export default function LeaderboardPage() {
                           Matches
                         </th>
                         <th scope="col" className="lb-col-extra">
-                          Token
+                          Piece
                         </th>
                       </tr>
                     </thead>
@@ -398,12 +414,14 @@ export default function LeaderboardPage() {
                                 <span className={`lb-wr tnum${entry.winRate >= 70 ? " is-hot" : ""}`}>
                                   {entry.winRate}%
                                 </span>
+                                <span className="lb-wr-sub tnum">{entry.matches}G</span>
                               </td>
                               <td className="lb-col-extra tnum">{entry.matches}</td>
                               <td className="lb-col-extra">
                                 <span
                                   className={`lb-piece lb-piece--${entry.favoritePiece === "O" ? "o" : "x"}`}
-                                  aria-label={`Favorite token ${entry.favoritePiece}`}
+                                  title={`Favorite piece: ${entry.favoritePiece === "O" ? "O" : "X"}`}
+                                  aria-label={`Favorite piece ${entry.favoritePiece}`}
                                 >
                                   {entry.favoritePiece === "O" ? (
                                     <IconRingToken />
@@ -422,8 +440,8 @@ export default function LeaderboardPage() {
                   <div className="lb-pin is-you" aria-label="Your rank">
                     <span className="lb-pin__label">You</span>
                     <span className="lb-rank-cell">
-                      <span className={`lb-rank lb-rank--${Math.min(pinnedRow.rank, 4)} tnum`}>
-                        {pinnedRow.rank > 0 ? `#${pinnedRow.rank}` : "—"}
+                      <span className={`lb-rank lb-rank--${pinnedRow.rank > 0 ? Math.min(pinnedRow.rank, 4) : 4} tnum`}>
+                        {pinnedRow.rank > 0 ? `#${pinnedRow.rank}` : "Unranked"}
                       </span>
                     </span>
                     <div className="lb-player-cell">
@@ -439,8 +457,20 @@ export default function LeaderboardPage() {
                         </small>
                       </div>
                     </div>
-                    <span className="lb-elo-cell tnum">{formatNumber(pinnedRow.elo)}</span>
-                    <span className="lb-wr tnum lb-pin__wr">{pinnedRow.winRate}%</span>
+                    <div className="lb-pin__stats">
+                      <span className="lb-pin__stat">
+                        <small>Elo</small>
+                        <strong className="tnum">{formatNumber(pinnedRow.elo)}</strong>
+                      </span>
+                      <span className="lb-pin__stat">
+                        <small>Win</small>
+                        <strong className="tnum">{pinnedRow.winRate}%</strong>
+                      </span>
+                      <span className="lb-pin__stat lb-pin__stat--matches">
+                        <small>Games</small>
+                        <strong className="tnum">{pinnedRow.matches}</strong>
+                      </span>
+                    </div>
                   </div>
                 )}
 
@@ -464,43 +494,6 @@ export default function LeaderboardPage() {
               </>
             )}
           </motion.section>
-
-          {topThree.length > 0 && (
-            <motion.aside className="lb-podium lb-stoneware-sheet" aria-label="Top three players" {...enter(0.16)}>
-              <div className="lb-podium__head">
-                <h2>
-                  <Crown size={16} aria-hidden="true" /> Top Three
-                </h2>
-                <span>{mode === "vs-computer" ? "AI" : "Elo"}</span>
-              </div>
-              <ol className="lb-podium__list">
-                {topThree.map((entry, index) => {
-                  const meta = PODIUM_META[index] ?? PODIUM_META[2];
-                  const Icon = meta.icon;
-                  return (
-                    <li
-                      key={entry.id}
-                      className={`lb-podium-row ${meta.className}${entry.isYou ? " is-you" : ""}`}
-                    >
-                      <span className="lb-podium-row__medal" aria-hidden="true">
-                        <Icon size={15} />
-                      </span>
-                      <span className="lb-podium-row__rank tnum">#{entry.rank}</span>
-                      <TriadAvatar username={entry.username} image={entry.image} size="sm" />
-                      <span className="lb-podium-row__name">
-                        <strong>
-                          {entry.username}
-                          {entry.isYou && <em className="you-tag">You</em>}
-                        </strong>
-                        <small>{entry.winRate}% win rate</small>
-                      </span>
-                      <span className="lb-podium-row__elo tnum">{formatNumber(entry.elo)}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-            </motion.aside>
-          )}
         </div>
       </div>
     </main>

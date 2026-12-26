@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { Cell, Player } from "@/lib/game";
+import { applyMove, type Cell, type Player } from "@/lib/game";
 import {
   buildInviteUrl,
   identitySnapshot,
@@ -24,8 +24,6 @@ function readInviteCode(): string | null {
   return clean ? clean : null;
 }
 
-// Opening /play?room=CODE should put the join request on the wire immediately,
-// before first hydration and WebGL setup can occupy the main thread.
 if (typeof window !== "undefined") {
   const invite = readInviteCode();
   if (invite && /^[A-Z0-9]{4,6}$/.test(invite)) {
@@ -52,6 +50,8 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
   const autoJoinedRef = useRef(false);
   const snapshotRef = useRef<RoomSnapshot | null>(null);
   const lastEventAtRef = useRef(0);
+  const moveInFlightRef = useRef(0);
+  const channelRef = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     snapshotRef.current = snapshot;
@@ -60,10 +60,65 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
   const seat: Player | null = seatOf(snapshot, identity.id);
   const code = snapshot?.code ?? null;
 
-  // Real-time room updates over Server-Sent Events with serverless polling fallback
+  const commitIncoming = useCallback((next: RoomSnapshot, fromBroadcast = false) => {
+    setSnapshot((prev) => {
+      if (
+        prev &&
+        prev.code === next.code &&
+        moveInFlightRef.current > 0 &&
+        next.round === prev.round &&
+        next.state.moveCount < prev.state.moveCount
+      ) {
+        return prev;
+      }
+      return next;
+    });
+    setConnection(next.matched ? "live" : "connecting");
+    if (!fromBroadcast) {
+      try {
+        channelRef.current?.postMessage(next);
+      } catch {
+        // ignore channel closed
+      }
+    }
+  }, []);
+
+  // Real-time room updates over Server-Sent Events + BroadcastChannel + focus sync
   useEffect(() => {
     if (!code || seat === null || !identity.id) return;
     lastEventAtRef.current = Date.now();
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        channel = new BroadcastChannel(`triad-room-${code}`);
+        channelRef.current = channel;
+        channel.onmessage = (event) => {
+          const next = event.data as RoomSnapshot | null;
+          if (!next || next.code !== code) return;
+          lastEventAtRef.current = Date.now();
+          commitIncoming(next, true);
+        };
+      } catch {
+        channel = null;
+      }
+    }
+
+    const syncNow = () => {
+      if (document.hidden) return;
+      void fetch(
+        `/api/online/rooms/${encodeURIComponent(code)}?playerId=${encodeURIComponent(identity.id)}`,
+        { cache: "no-store" }
+      )
+        .then((res) => (res.ok ? (res.json() as Promise<RoomSnapshot>) : null))
+        .then((next) => {
+          if (!next) return;
+          lastEventAtRef.current = Date.now();
+          commitIncoming(next);
+        })
+        .catch(() => undefined);
+    };
+
     const source = new EventSource(
       `/api/online/rooms/${encodeURIComponent(code)}/stream?playerId=${encodeURIComponent(identity.id)}`
     );
@@ -71,8 +126,7 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
       try {
         const next = JSON.parse((event as MessageEvent).data) as RoomSnapshot;
         lastEventAtRef.current = Date.now();
-        setSnapshot(next);
-        setConnection(next.matched ? "live" : "connecting");
+        commitIncoming(next);
       } catch {
         // ignore malformed frame
       }
@@ -97,30 +151,40 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
       );
     };
 
+    const onVisible = () => {
+      if (!document.hidden) syncNow();
+    };
+    window.addEventListener("focus", syncNow);
+    window.addEventListener("online", syncNow);
+    document.addEventListener("visibilitychange", onVisible);
+
+    // Quick recovery poll only when SSE isn't OPEN or silently stalls while waiting
     const fallbackPoll = window.setInterval(() => {
       if (document.hidden) return;
-      if (source.readyState === EventSource.OPEN && Date.now() - lastEventAtRef.current < 22_000) {
+      const cur = snapshotRef.current;
+      const awaitingOpponent =
+        !cur?.matched ||
+        (cur.state.turn !== seat && !cur.state.winner && !cur.state.draw);
+      const staleMs = awaitingOpponent ? 3500 : 12_000;
+      if (
+        source.readyState === EventSource.OPEN &&
+        Date.now() - lastEventAtRef.current < staleMs
+      ) {
         return;
       }
-      void fetch(
-        `/api/online/rooms/${encodeURIComponent(code)}?playerId=${encodeURIComponent(identity.id)}`,
-        { cache: "no-store" }
-      )
-        .then((res) => (res.ok ? (res.json() as Promise<RoomSnapshot>) : null))
-        .then((next) => {
-          if (!next) return;
-          lastEventAtRef.current = Date.now();
-          setSnapshot(next);
-          setConnection(next.matched ? "live" : "connecting");
-        })
-        .catch(() => undefined);
-    }, 2500);
+      syncNow();
+    }, 1000);
 
     return () => {
       source.close();
+      channel?.close();
+      if (channelRef.current === channel) channelRef.current = null;
       window.clearInterval(fallbackPoll);
+      window.removeEventListener("focus", syncNow);
+      window.removeEventListener("online", syncNow);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [code, seat, identity.id]);
+  }, [code, seat, identity.id, commitIncoming]);
 
   const run = useCallback(async (action: () => Promise<RoomSnapshot>) => {
     setBusy(true);
@@ -168,21 +232,63 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
 
   const sendMove = useCallback(
     async (cell: Cell, from: Cell | null) => {
-      if (!snapshot || seat === null || snapshot.state.turn !== seat) return;
-      await run(() => onlineApi.move(identity, snapshot.code, cell, from));
+      const prev = snapshotRef.current;
+      if (!prev || seat === null || prev.state.turn !== seat || prev.state.winner || prev.state.draw) {
+        return;
+      }
+      const nextState = applyMove(prev.state, { from, to: cell });
+      if (nextState === prev.state) return;
+
+      const optimistic: RoomSnapshot = {
+        ...prev,
+        state: nextState,
+        rematchVotes: [],
+      };
+      setError(null);
+      setSnapshot(optimistic);
+      try {
+        channelRef.current?.postMessage(optimistic);
+      } catch {
+        // ignore
+      }
+
+      moveInFlightRef.current += 1;
+      try {
+        const authoritative = await onlineApi.move(identity, prev.code, cell, from);
+        moveInFlightRef.current = Math.max(0, moveInFlightRef.current - 1);
+        lastEventAtRef.current = Date.now();
+        commitIncoming(authoritative);
+      } catch (err) {
+        moveInFlightRef.current = Math.max(0, moveInFlightRef.current - 1);
+        setSnapshot(prev);
+        setError(err instanceof Error ? err.message : "Could not send move.");
+      }
     },
-    [snapshot, seat, identity, run]
+    [seat, identity, commitIncoming]
   );
 
   const voteRematch = useCallback(async () => {
-    if (!snapshot) return;
-    await run(() => onlineApi.rematch(identity, snapshot.code));
-  }, [snapshot, identity, run]);
+    const prev = snapshotRef.current;
+    if (!prev || seat === null) return;
+    if (!prev.rematchVotes.includes(seat)) {
+      const optimistic: RoomSnapshot = {
+        ...prev,
+        rematchVotes: [...prev.rematchVotes, seat],
+      };
+      setSnapshot(optimistic);
+    }
+    try {
+      const next = await onlineApi.rematch(identity, prev.code);
+      lastEventAtRef.current = Date.now();
+      commitIncoming(next);
+    } catch (err) {
+      setSnapshot(prev);
+      setError(err instanceof Error ? err.message : "Could not connect.");
+    }
+  }, [seat, identity, commitIncoming]);
 
   const leave = useCallback(async () => {
-    if (snapshot) {
-      await onlineApi.leave(identity, snapshot.code).catch(() => undefined);
-    }
+    const prev = snapshotRef.current;
     setSnapshot(null);
     setConnection("idle");
     setError(null);
@@ -191,7 +297,10 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
       url.searchParams.delete("room");
       window.history.replaceState({}, "", url.toString());
     }
-  }, [snapshot, identity]);
+    if (prev) {
+      await onlineApi.leave(identity, prev.code).catch(() => undefined);
+    }
+  }, [identity]);
 
   const copyText = useCallback(async (text: string) => {
     try {
@@ -220,7 +329,6 @@ export function useOnlineRoom(options?: { onInviteJoined?: () => void }) {
     return created;
   }, [run, identity, copyText]);
 
-  // Auto-join when opening an invite link like /play?room=ABCDE
   useEffect(() => {
     if (autoJoinedRef.current || !identity.id) return;
     const invite = readInviteCode();
