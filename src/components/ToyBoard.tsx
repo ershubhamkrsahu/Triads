@@ -20,7 +20,10 @@ import {
   PALETTE,
   VIEW_SIZE,
   cellWorldPosition,
+  getGardenTheme,
 } from "@/lib/scene-config";
+import type { Season, TimeOfDay } from "@/lib/atmosphere";
+import { useAtmosphere } from "@/providers/AtmosphereProvider";
 import { useAudio } from "@/providers/AudioProvider";
 
 export interface BoardViewProps {
@@ -680,10 +683,11 @@ function makeGrassTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext("2d");
   if (ctx) {
+    // Neutral luminance turf base so seasonal & day/night tints multiply cleanly
     const grad = ctx.createRadialGradient(256, 256, 40, 256, 256, 256);
-    grad.addColorStop(0, "#B7D8A6");
-    grad.addColorStop(0.55, "#A5CA96");
-    grad.addColorStop(1, "#87B57C");
+    grad.addColorStop(0, "#FAFAFA");
+    grad.addColorStop(0.55, "#ECECEC");
+    grad.addColorStop(1, "#D6D6D6");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
     const rand = makeRandom(7311);
@@ -692,8 +696,8 @@ function makeGrassTexture(): THREE.CanvasTexture {
       const y = rand() * 512;
       const light = rand() > 0.5;
       ctx.strokeStyle = light
-        ? `rgba(218, 244, 194, ${0.12 + rand() * 0.22})`
-        : `rgba(88, 134, 78, ${0.1 + rand() * 0.2})`;
+        ? `rgba(255, 255, 255, ${0.14 + rand() * 0.22})`
+        : `rgba(182, 182, 182, ${0.12 + rand() * 0.2})`;
       ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -781,9 +785,15 @@ function makeGlowTexture(): THREE.CanvasTexture {
 export default function ToyBoard(props: BoardViewProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const propsRef = useRef(props);
-  const apiRef = useRef<{ setViewAngle: (angle: number) => void; resetView: () => void } | null>(null);
+  const apiRef = useRef<{
+    setViewAngle: (angle: number) => void;
+    resetView: () => void;
+    setAtmosphere: (time: TimeOfDay, season: Season) => void;
+  } | null>(null);
   const [loadError, setLoadError] = useState(false);
 
+  const { timeOfDay, season } = useAtmosphere();
+  const atmosphereRef = useRef({ timeOfDay, season });
   const { getBeatState } = useAudio();
   const beatRef = useRef(getBeatState);
 
@@ -800,6 +810,7 @@ export default function ToyBoard(props: BoardViewProps) {
 
   useEffect(() => {
     propsRef.current = props;
+    atmosphereRef.current = { timeOfDay, season };
     beatRef.current = getBeatState;
     callbacksRef.current = {
       onCellClick,
@@ -852,8 +863,9 @@ export default function ToyBoard(props: BoardViewProps) {
     renderer.domElement.setAttribute("aria-label", "3D garden game board");
     host.appendChild(renderer.domElement);
 
-    // Golden-hour atmosphere: soft golden-sage fog matched to gradient sky dome
-    scene.fog = new THREE.FogExp2(0xe8e5c3, 0.0115);
+    // Atmosphere fog + gradient sky dome
+    const skyFog = new THREE.FogExp2(0xe8e5c3, 0.0115);
+    scene.fog = skyFog;
     const skyGeometry = new THREE.SphereGeometry(62, 32, 20);
     const skyMaterial = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -863,6 +875,7 @@ export default function ToyBoard(props: BoardViewProps) {
         horizonColor: { value: new THREE.Color(0xe8e5c3) },
         groundColor: { value: new THREE.Color(0xb4c798) },
         sunColor: { value: new THREE.Color(0xfff1d4) },
+        sunStrength: { value: 0.42 },
         sunDir: { value: new THREE.Vector3(6.5, 14, 7.5).normalize() },
       },
       vertexShader: `
@@ -877,6 +890,7 @@ export default function ToyBoard(props: BoardViewProps) {
         uniform vec3 horizonColor;
         uniform vec3 groundColor;
         uniform vec3 sunColor;
+        uniform float sunStrength;
         uniform vec3 sunDir;
         varying vec3 vWorldDirection;
         void main() {
@@ -886,7 +900,7 @@ export default function ToyBoard(props: BoardViewProps) {
             ? mix(horizonColor, topColor, pow(h, 0.65))
             : mix(horizonColor, groundColor, pow(-h, 0.7));
           float sun = pow(max(dot(dir, sunDir), 0.0), 7.0);
-          col += sunColor * sun * 0.42;
+          col += sunColor * sun * sunStrength;
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -897,8 +911,9 @@ export default function ToyBoard(props: BoardViewProps) {
     skyDome.renderOrder = -1;
     scene.add(skyDome);
 
-    // 3-point golden-hour rig: warm key, sky/ground hemisphere, warm rim
-    scene.add(new THREE.HemisphereLight(0xd9efff, 0x7b9b60, 0.94));
+    // 3-point seasonal rig + warm night lantern point pools
+    const hemiLight = new THREE.HemisphereLight(0xd9efff, 0x7b9b60, 0.94);
+    scene.add(hemiLight);
     const keyLight = new THREE.DirectionalLight(0xffefd0, 2.25);
     keyLight.position.set(6.5, 14, 7.5);
     keyLight.castShadow = true;
@@ -921,6 +936,15 @@ export default function ToyBoard(props: BoardViewProps) {
     const rimLight = new THREE.DirectionalLight(0xffe3b3, 0.48);
     rimLight.position.set(-2, 7, -10);
     scene.add(rimLight);
+
+    const [lx1, lz1] = groundToWorld(-3.6, -2.0);
+    const [lx2, lz2] = groundToWorld(3.6, 2.0);
+    const lanternLight1 = new THREE.PointLight(0xffbf66, 0.2, 13, 1.5);
+    lanternLight1.position.set(lx1, GROUND_Y + 1.05, lz1);
+    scene.add(lanternLight1);
+    const lanternLight2 = new THREE.PointLight(0xffbf66, 0.2, 13, 1.5);
+    lanternLight2.position.set(lx2, GROUND_Y + 1.05, lz2);
+    scene.add(lanternLight2);
 
     const worldRoot = new THREE.Group();
     const boardRoot = new THREE.Group();
@@ -1217,6 +1241,129 @@ export default function ToyBoard(props: BoardViewProps) {
     const fairyProps: FairyProp[] = [];
     const lanternGlows: LanternGlow[] = [];
     const butterflies: ButterflyActor[] = [];
+    const themeMaterials: THREE.MeshStandardMaterial[] = [];
+
+    let activeLanternGlowBase = 0.38;
+    let activeFairyBaseOpacity = 0.44;
+    let activeBulbEmissive = 1.15;
+    let activePollenScale = 1;
+    let activePetalScale = 1;
+
+    const FOLIAGE_KEY: Record<string, keyof ReturnType<typeof getGardenTheme>["foliage"]> = {
+      green: "green",
+      "green-deep": "greenDeep",
+      leaf: "leaf",
+      "leaf-light": "leafLight",
+      olive: "olive",
+      moss: "moss",
+    };
+
+    const BLOSSOM_KEY: Record<string, keyof ReturnType<typeof getGardenTheme>["blossoms"]> = {
+      "petal-pink": "pink",
+      "petal-soft": "soft",
+      "petal-daisy": "daisy",
+      lavender: "lavender",
+      yellow: "yellow",
+    };
+
+    const applyAtmosphere = (tDay: TimeOfDay, ssn: Season) => {
+      const theme = getGardenTheme(tDay, ssn);
+      skyFog.color.set(theme.fog.color);
+      skyFog.density = theme.fog.density;
+
+      skyMaterial.uniforms.topColor.value.set(theme.sky.top);
+      skyMaterial.uniforms.horizonColor.value.set(theme.sky.horizon);
+      skyMaterial.uniforms.groundColor.value.set(theme.sky.ground);
+      skyMaterial.uniforms.sunColor.value.set(theme.sky.sun);
+      skyMaterial.uniforms.sunStrength.value = theme.sky.sunStrength;
+      skyMaterial.uniforms.sunDir.value.set(...theme.lighting.keyPos).normalize();
+
+      renderer.toneMappingExposure = theme.lighting.exposure;
+      hemiLight.color.set(theme.lighting.hemiSky);
+      hemiLight.groundColor.set(theme.lighting.hemiGround);
+      hemiLight.intensity = theme.lighting.hemiIntensity;
+
+      keyLight.color.set(theme.lighting.keyColor);
+      keyLight.intensity = theme.lighting.keyIntensity;
+      keyLight.position.set(...theme.lighting.keyPos);
+
+      fillLight.color.set(theme.lighting.fillColor);
+      fillLight.intensity = theme.lighting.fillIntensity;
+
+      rimLight.color.set(theme.lighting.rimColor);
+      rimLight.intensity = theme.lighting.rimIntensity;
+
+      lanternLight1.color.set(theme.lighting.lanternPointColor);
+      lanternLight1.intensity = theme.lighting.lanternPointIntensity;
+      lanternLight2.color.set(theme.lighting.lanternPointColor);
+      lanternLight2.intensity = theme.lighting.lanternPointIntensity;
+
+      (sunHalo.material as THREE.SpriteMaterial).color.set(theme.lighting.haloColor);
+      (sunHalo.material as THREE.SpriteMaterial).opacity = theme.lighting.haloOpacity;
+
+      lawnMat.color.set(theme.surfaces.lawnTint);
+      lawnRimMat.color.set(theme.surfaces.lawnRim);
+      patchMaterials.forEach((mat, index) => {
+        mat.color.set(index % 2 === 0 ? theme.surfaces.patchLight : theme.surfaces.patchDeep);
+      });
+      patioMat.color.set(theme.surfaces.patioTint);
+      patioCurbMat.color.set(theme.surfaces.patioCurb);
+      patioSlabMat.color.set(theme.surfaces.patioSlab);
+
+      pollenMat.color.set(theme.particles.pollenColor);
+      pollenMat.opacity = theme.particles.pollenOpacity;
+      petalMat.opacity = theme.particles.petalOpacity;
+      activePollenScale = theme.particles.pollenScale;
+      activePetalScale = theme.particles.petalScale;
+      activeLanternGlowBase = theme.lighting.lanternGlowBase;
+      activeFairyBaseOpacity = theme.lighting.fairyBaseOpacity;
+      activeBulbEmissive = theme.lighting.bulbEmissive;
+
+      for (let i = 0; i < PETAL_COUNT; i++) {
+        petalMesh.setColorAt(
+          i,
+          new THREE.Color(theme.particles.petals[i % theme.particles.petals.length])
+        );
+      }
+      if (petalMesh.instanceColor) petalMesh.instanceColor.needsUpdate = true;
+
+      for (const bf of butterflies) {
+        bf.group.visible = theme.particles.butterfliesVisible && !reducedMotion;
+      }
+
+      for (const lantern of lanternGlows) {
+        (lantern.sprite.material as THREE.SpriteMaterial).opacity = activeLanternGlowBase;
+      }
+
+      for (const fairy of fairyProps) {
+        for (const mat of fairy.materials) {
+          mat.emissiveIntensity = activeBulbEmissive;
+        }
+        for (const glow of fairy.glows) {
+          (glow.material as THREE.SpriteMaterial).opacity = activeFairyBaseOpacity;
+        }
+      }
+
+      for (const mat of themeMaterials) {
+        const key = mat.userData.themeMatName as string | undefined;
+        if (!key) continue;
+        const foliageField = FOLIAGE_KEY[key];
+        if (foliageField) {
+          mat.color.set(theme.foliage[foliageField]);
+          continue;
+        }
+        const blossomField = BLOSSOM_KEY[key];
+        if (blossomField) {
+          mat.color.set(theme.blossoms[blossomField]);
+          continue;
+        }
+        if (key === "lantern-core") {
+          mat.emissiveIntensity = tDay === "night" ? 2.85 : 1.15;
+        }
+      }
+    };
+
+    applyAtmosphere(atmosphereRef.current.timeOfDay, atmosphereRef.current.season);
 
     // Hoisted temporaries: zero allocations inside tick().
     const swayMatrix = new THREE.Matrix4();
@@ -1578,6 +1725,9 @@ export default function ToyBoard(props: BoardViewProps) {
           targetZoom = 1;
         }
       },
+      setAtmosphere: (nextTime, nextSeason) => {
+        applyAtmosphere(nextTime, nextSeason);
+      },
     };
 
     // --- Load miniature-garden GLB models ---------------------------------
@@ -1743,6 +1893,12 @@ export default function ToyBoard(props: BoardViewProps) {
                   cached.bumpMap = surfaces.wood;
                   cached.bumpScale = 0.02;
                   cached.needsUpdate = true;
+                }
+              }
+              if (cached instanceof THREE.MeshStandardMaterial && source.name) {
+                if (FOLIAGE_KEY[source.name] || BLOSSOM_KEY[source.name] || source.name === "lantern-core") {
+                  cached.userData.themeMatName = source.name;
+                  themeMaterials.push(cached);
                 }
               }
               matCache.set(source, cached);
@@ -1982,6 +2138,7 @@ export default function ToyBoard(props: BoardViewProps) {
         }
 
         syncMarks(propsRef.current.board, performance.now() / 1000, propsRef.current.lastMove);
+        applyAtmosphere(atmosphereRef.current.timeOfDay, atmosphereRef.current.season);
       })
       .catch(() => {
         if (!disposed) setLoadError(true);
@@ -2102,7 +2259,7 @@ export default function ToyBoard(props: BoardViewProps) {
             Math.sin(t * 0.5 + 1) * 0.2;
           const y = seed.y + Math.sin(t * 0.8 + 0.4) * 0.32;
           const z = Math.sin(seed.angle) * seed.radius + Math.cos(t * 0.8) * seed.amp;
-          const s = seed.scale * (0.74 + 0.26 * Math.sin(t * 1.7));
+          const s = seed.scale * activePollenScale * (0.74 + 0.26 * Math.sin(t * 1.7));
           driftDummy.position.set(x, y, z);
           driftDummy.rotation.set(0, t, 0);
           driftDummy.scale.setScalar(s);
@@ -2119,7 +2276,7 @@ export default function ToyBoard(props: BoardViewProps) {
           const z = Math.sin(seed.angle) * seed.radius + Math.cos(t * 0.7) * seed.amp;
           driftDummy.position.set(x, y, z);
           driftDummy.rotation.set(t * 0.7, t * 0.45, t * 1.1);
-          driftDummy.scale.setScalar(seed.scale);
+          driftDummy.scale.setScalar(seed.scale * activePetalScale);
           driftDummy.updateMatrix();
           petalMesh.setMatrixAt(i, driftDummy.matrix);
         }
@@ -2408,14 +2565,22 @@ export default function ToyBoard(props: BoardViewProps) {
         }
         for (const mesh of instancedSwayMeshes) mesh.instanceMatrix.needsUpdate = true;
         for (const lantern of lanternGlows) {
-          const flicker = 0.46 + Math.sin(now * 3.2 + lantern.phase) * 0.1 + Math.sin(now * 7.1 + lantern.phase) * 0.05;
-          (lantern.sprite.material as THREE.SpriteMaterial).opacity = flicker;
+          const flicker =
+            activeLanternGlowBase +
+            Math.sin(now * 3.2 + lantern.phase) * 0.09 +
+            Math.sin(now * 7.1 + lantern.phase) * 0.05;
+          (lantern.sprite.material as THREE.SpriteMaterial).opacity = Math.min(0.95, flicker);
         }
         for (const fairy of fairyProps) {
           const pulse = 0.5 + Math.sin(now * 2.1 + fairy.phase) * 0.5;
-          for (const mat of fairy.materials) mat.emissiveIntensity = 1.25 + pulse * 0.75;
+          for (const mat of fairy.materials) {
+            mat.emissiveIntensity = activeBulbEmissive * (0.88 + pulse * 0.32);
+          }
           for (const glow of fairy.glows) {
-            (glow.material as THREE.SpriteMaterial).opacity = 0.44 + pulse * 0.3;
+            (glow.material as THREE.SpriteMaterial).opacity = Math.min(
+              0.95,
+              activeFairyBaseOpacity * (0.82 + pulse * 0.36)
+            );
           }
           fairy.group.rotation.z = Math.sin(now * 1.15 + fairy.phase) * 0.03;
         }
@@ -2824,6 +2989,10 @@ export default function ToyBoard(props: BoardViewProps) {
   useEffect(() => {
     if (props.resetViewSignal) apiRef.current?.resetView();
   }, [props.resetViewSignal]);
+
+  useEffect(() => {
+    apiRef.current?.setAtmosphere(timeOfDay, season);
+  }, [timeOfDay, season]);
 
   return (
     <div

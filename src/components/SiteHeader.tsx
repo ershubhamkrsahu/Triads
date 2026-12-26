@@ -13,6 +13,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import MusicPill from "./MusicPill";
+import AtmospherePill from "./AtmospherePill";
 import TriadAvatar from "./TriadAvatar";
 import { IconCoin, TriadCrestIcon } from "./icons/TriadIcons";
 import { usePlayer } from "@/hooks/usePlayer";
@@ -20,6 +21,7 @@ import { useAudio } from "@/providers/AudioProvider";
 import { EASE_OUT_EXPO, OPACITY_FADE, panelReveal, SPRING_TACTILE } from "@/lib/motion";
 
 const NAV_ITEMS = [
+  { href: "/", label: "Menu", key: "menu" },
   { href: "/play", label: "Play", key: "play" },
   { href: "/rules", label: "Rules", key: "rules" },
   { href: "/leaderboard", label: "Leaderboard", key: "leaderboard" },
@@ -217,13 +219,15 @@ export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: numb
   const { toggleMute } = useAudio();
   const reduced = useReducedMotion();
   const derivedActive: ActiveKey =
-    pathname === "/rules"
-      ? "rules"
-      : pathname === "/leaderboard"
-        ? "leaderboard"
-        : pathname?.startsWith("/play")
-          ? "play"
-          : null;
+    pathname === "/"
+      ? "menu"
+      : pathname === "/rules"
+        ? "rules"
+        : pathname === "/leaderboard"
+          ? "leaderboard"
+          : pathname?.startsWith("/play")
+            ? "play"
+            : null;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -280,6 +284,7 @@ export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: numb
         </nav>
 
         <div className="topbar__actions site-actions">
+          <AtmospherePill />
           <MusicPill />
           <AccountCluster />
         </div>

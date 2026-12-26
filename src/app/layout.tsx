@@ -10,6 +10,7 @@ import "./site.css";
 import "./tailwind.css";
 import { PlayerProvider } from "@/providers/PlayerProvider";
 import { AudioProvider } from "@/providers/AudioProvider";
+import { AtmosphereProvider } from "@/providers/AtmosphereProvider";
 import PlayerModals from "@/components/PlayerModals";
 import CookieNotice from "@/components/CookieNotice";
 import { getSiteUrl } from "@/lib/site-url";
@@ -82,11 +83,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         className={`${darumadropOne.variable} ${mochiyPopOne.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
       >
         <PlayerProvider>
-          <AudioProvider>
-            {children}
-            <PlayerModals />
-            <CookieNotice />
-          </AudioProvider>
+          <AtmosphereProvider>
+            <AudioProvider>
+              {children}
+              <PlayerModals />
+              <CookieNotice />
+            </AudioProvider>
+          </AtmosphereProvider>
         </PlayerProvider>
       </body>
     </html>
