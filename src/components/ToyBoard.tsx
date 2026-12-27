@@ -182,7 +182,15 @@ type PropKind =
   | "trellis"
   | "tree"
   | "bench"
-  | "watering-can";
+  | "watering-can"
+  | "pine-tree"
+  | "arch"
+  | "birdbath"
+  | "planter"
+  | "mushrooms"
+  | "log-pile"
+  | "lamppost"
+  | "grass-tuft";
 
 type PropEntry = {
   kind: PropKind;
@@ -230,142 +238,198 @@ function makeRandom(seed: number) {
 }
 
 /**
- * 3-ring miniature garden layout in default-view ground coordinates:
- * Ring 1: Courtyard stepping flagstones, mossy border pebbles, lanterns
- * Ring 2: Botanical pots, multi-cluster shrubs, wildflowers, trellises, bench, watering can, fairy lights
- * Ring 3: Perimeter lattice fencing, outer hedgerow & dappled framing trees
+ * Curved perimeter fences + clean outward stepping paths + zero-overlap multi-ring garden
+ * reaching r = 16.5 so every corner on desktop (1440x900) & mobile (390x844) feels lush.
  */
+function radialTan(u: number, v: number): number {
+  return Math.atan2(u, v) - ROT_U;
+}
+
+const FENCE_ARCS: PropEntry[] = [
+  [-6.2, 2.35],
+  [-4.95, 4.35],
+  [-2.6, 5.9],
+  [2.6, 5.9],
+  [4.95, 4.35],
+  [6.2, 2.35],
+  [-6.2, -2.35],
+  [-4.95, -4.35],
+  [-2.6, -5.9],
+  [2.6, -5.9],
+  [4.95, -4.35],
+  [6.2, -2.35],
+].map(([u, v]) => ({ kind: "fence" as const, u, v, rot: radialTan(u, v), s: 0.96 }));
+
+const PATH_STONES: PropEntry[] = [
+  // North path
+  { kind: "flagstone", u: 0.12, v: 5.75, s: 1.04, rot: 0.18 },
+  { kind: "flagstone", u: -0.22, v: 7.1, s: 0.98, rot: -0.32 },
+  { kind: "flagstone", u: 0.18, v: 8.45, s: 1.02, rot: 0.25 },
+  { kind: "flagstone", u: -0.2, v: 9.85, s: 0.96, rot: -0.15 },
+  { kind: "flagstone", u: 0.16, v: 11.25, s: 1.0, rot: 0.4 },
+  { kind: "flagstone", u: -0.18, v: 12.65, s: 0.94, rot: -0.28 },
+  // South path
+  { kind: "flagstone", u: -0.12, v: -5.75, s: 1.04, rot: -0.2 },
+  { kind: "flagstone", u: 0.24, v: -7.1, s: 0.98, rot: 0.35 },
+  { kind: "flagstone", u: -0.16, v: -8.45, s: 1.0, rot: -0.22 },
+  { kind: "flagstone", u: 0.2, v: -9.85, s: 0.96, rot: 0.18 },
+  { kind: "flagstone", u: -0.15, v: -11.25, s: 0.94, rot: -0.36 },
+  // East & West paths extending into wings
+  { kind: "flagstone", u: 5.75, v: 0.15, s: 1.02, rot: 1.1 },
+  { kind: "flagstone", u: 7.1, v: -0.2, s: 0.96, rot: 0.65 },
+  { kind: "flagstone", u: 8.45, v: 0.18, s: 1.0, rot: 1.25 },
+  { kind: "flagstone", u: 9.85, v: -0.16, s: 0.95, rot: 0.72 },
+  { kind: "flagstone", u: -5.75, v: 0.15, s: 1.02, rot: -0.95 },
+  { kind: "flagstone", u: -7.1, v: -0.18, s: 0.96, rot: -0.4 },
+  { kind: "flagstone", u: -8.45, v: 0.2, s: 1.0, rot: -1.1 },
+  { kind: "flagstone", u: -9.85, v: -0.14, s: 0.94, rot: -0.5 },
+];
+
 const PROP_LAYOUT: PropEntry[] = [
-  // --- Ring 1: Inner courtyard stepping paths, pebbles & brass lanterns ----
-  { kind: "flagstone", u: 0.15, v: -5.55, s: 1.05, rot: 0.2 },
-  { kind: "flagstone", u: -0.35, v: -6.45, s: 0.96, rot: -0.4 },
-  { kind: "flagstone", u: 0.2, v: -7.45, s: 1.0, rot: 0.35 },
-  { kind: "flagstone", u: 5.55, v: 0.15, s: 1.02, rot: 1.1 },
-  { kind: "flagstone", u: 6.5, v: -0.25, s: 0.95, rot: 0.6 },
-  { kind: "flagstone", u: -5.55, v: 0.15, s: 0.98, rot: -0.9 },
-  { kind: "flagstone", u: -6.45, v: -0.2, s: 0.92, rot: -0.35 },
-  // Mossy stones tucked up against the walnut plinth & patio border
-  { kind: "stone", u: -2.45, v: -2.55, s: 0.72, rot: 0.4 },
-  { kind: "stone", u: 2.55, v: 2.45, s: 0.72, rot: 1.7 },
-  { kind: "stone", u: 2.75, v: 3.98, s: 0.92 },
-  { kind: "stone", u: -2.75, v: -3.98, s: 0.92 },
-  { kind: "stone", u: 4.95, v: 1.15, s: 0.88 },
-  { kind: "stone", u: -4.95, v: -1.15, s: 0.88 },
-  { kind: "stone", u: -1.45, v: 4.55, s: 0.78 },
-  { kind: "stone", u: 1.45, v: -4.55, s: 0.78 },
-  { kind: "stone", u: 2.35, v: 5.55, s: 0.98 },
-  { kind: "stone", u: -2.35, v: -5.55, s: 0.98 },
-  { kind: "stone", u: 5.75, v: 3.1, s: 1.0 },
-  { kind: "stone", u: -5.75, v: -3.1, s: 1.0 },
-  // 4 Miniature courtyard lanterns with warm point-glow halos
-  { kind: "lantern", u: -3.72, v: -2.15, s: 1.1, rot: 0.3 },
-  { kind: "lantern", u: 3.72, v: 2.15, s: 1.1, rot: -0.3 },
-  { kind: "lantern", u: -2.15, v: 3.75, s: 1.05, rot: 0.6 },
-  { kind: "lantern", u: 2.15, v: -3.75, s: 1.05, rot: -0.5 },
+  ...PATH_STONES,
+  ...FENCE_ARCS,
 
-  // --- Ring 2: Mid courtyard botanicals, trellises, bench, watering can & fairy lights ---
-  { kind: "fairy", u: 0, v: 5.05, rot: 0, s: 1.06 },
-  { kind: "fairy", u: -5.6, v: 4.2, rot: -0.65, s: 0.84 },
-  { kind: "fairy", u: 5.6, v: 4.2, rot: 0.65, s: 0.84 },
-  { kind: "trellis", u: -4.65, v: 2.55, rot: 0.52, s: 0.95 },
-  { kind: "trellis", u: 4.65, v: 2.55, rot: -0.52, s: 0.95 },
-  { kind: "trellis", u: -4.6, v: -2.75, rot: 1.15, s: 0.92 },
-  // Storytelling garden props
-  { kind: "bench", u: -0.95, v: 4.55, rot: 0.06, s: 0.92 },
-  { kind: "watering-can", u: 3.55, v: -2.1, rot: -0.65, s: 1.02 },
-  // Fluted terracotta succulents
-  { kind: "succulent", u: 3.35, v: 3.3, s: 1.18 },
-  { kind: "succulent", u: -3.35, v: -3.3, s: 1.18 },
-  { kind: "succulent", u: -5.3, v: 2.95, s: 0.92 },
-  { kind: "succulent", u: 5.3, v: 2.95, s: 0.92 },
-  { kind: "succulent", u: 1.95, v: 4.18, s: 0.86 },
-  // Leafy potted plants
-  { kind: "plant", u: -4.3, v: 1.3, s: 1.05 },
-  { kind: "plant", u: 4.3, v: -1.3, s: 1.05 },
-  { kind: "plant", u: -5.55, v: 0.4, s: 1.2 },
-  { kind: "plant", u: 5.55, v: -0.4, s: 1.2 },
-  { kind: "plant", u: 5.95, v: 1.55, s: 1.12 },
-  { kind: "plant", u: -5.95, v: -1.55, s: 1.12 },
-  { kind: "plant", u: -2.6, v: -4.35, s: 0.96 },
-  { kind: "plant", u: 2.6, v: 4.35, s: 0.96 },
-  // Multi-cluster hydrangea / boxwood shrubs
-  { kind: "bush", u: -4.95, v: 3.55, s: 0.94 },
-  { kind: "bush", u: 4.95, v: 3.55, s: 0.94 },
-  { kind: "bush", u: -4.95, v: -3.55, s: 0.94 },
-  { kind: "bush", u: 4.95, v: -3.55, s: 0.94 },
-  { kind: "bush", u: -3.75, v: 4.55, s: 0.82 },
-  { kind: "bush", u: 3.75, v: 4.55, s: 0.82 },
-  { kind: "bush", u: -6.35, v: 2.5, s: 1.12 },
-  { kind: "bush", u: 6.35, v: 2.5, s: 1.12 },
-  { kind: "bush", u: -6.35, v: -2.5, s: 1.12 },
-  { kind: "bush", u: 6.35, v: -2.5, s: 1.12 },
-  { kind: "bush", u: -1.9, v: 5.95, s: 1.05 },
-  { kind: "bush", u: 1.9, v: 5.95, s: 1.05 },
-  { kind: "bush", u: -3.6, v: -5.4, s: 0.98 },
-  { kind: "bush", u: 3.6, v: -5.4, s: 0.98 },
-  // Wildflower clusters (cosmos, daisies, lavender)
-  { kind: "flower", u: -4.1, v: 4.2, s: 1.02 },
-  { kind: "flower", u: -4.35, v: 2.15, s: 0.96 },
-  { kind: "flower", u: -2.1, v: 4.4, s: 0.92 },
-  { kind: "flower", u: -1.9, v: 3.86, s: 0.84 },
-  { kind: "flower", u: 4.1, v: 4.2, s: 1.02 },
-  { kind: "flower", u: 4.35, v: 2.15, s: 0.96 },
-  { kind: "flower", u: 2.1, v: 4.4, s: 0.92 },
-  { kind: "flower", u: 1.9, v: 3.86, s: 0.84 },
-  { kind: "flower", u: -4.1, v: -4.2, s: 1.02 },
-  { kind: "flower", u: -4.35, v: -2.15, s: 0.96 },
-  { kind: "flower", u: -2.1, v: -4.4, s: 0.92 },
-  { kind: "flower", u: -2.25, v: -3.85, s: 0.84 },
-  { kind: "flower", u: 4.1, v: -4.2, s: 1.02 },
-  { kind: "flower", u: 4.35, v: -2.15, s: 0.96 },
-  { kind: "flower", u: 2.1, v: -4.4, s: 0.92 },
-  { kind: "flower", u: 2.25, v: -3.85, s: 0.84 },
-  { kind: "flower", u: -1.0, v: 4.88, s: 0.88 },
-  { kind: "flower", u: 1.0, v: 4.88, s: 0.88 },
-  { kind: "flower", u: -5.65, v: 2.5, s: 1.0 },
-  { kind: "flower", u: 5.65, v: -2.5, s: 1.0 },
-  { kind: "flower", u: -5.65, v: -1.2, s: 0.96 },
-  { kind: "flower", u: 5.65, v: 1.2, s: 0.96 },
-  { kind: "flower", u: -2.75, v: 5.72, s: 1.02 },
-  { kind: "flower", u: 2.75, v: 5.72, s: 1.02 },
-  { kind: "flower", u: -5.4, v: -4.1, s: 0.96 },
-  { kind: "flower", u: 5.4, v: -4.1, s: 0.96 },
-  { kind: "flower", u: -0.95, v: -5.2, s: 0.9 },
-  { kind: "flower", u: 0.95, v: -5.2, s: 0.9 },
+  // --- Ring 1: Inside stone patio bays (strictly r <= 4.65, clear of board & curb) ---
+  { kind: "lantern", u: -2.0, v: -3.65, s: 1.05, rot: 0.35 },
+  { kind: "lantern", u: 2.0, v: 3.65, s: 1.05, rot: -0.35 },
+  { kind: "lantern", u: 3.45, v: 2.0, s: 1.05, rot: -0.55 },
+  { kind: "lantern", u: -3.45, v: -2.0, s: 1.05, rot: 0.55 },
+  { kind: "bench", u: -2.2, v: 3.45, rot: -0.62, s: 0.88 },
+  { kind: "watering-can", u: 2.45, v: -3.55, rot: -0.65, s: 0.98 },
+  { kind: "succulent", u: 3.35, v: -3.15, s: 1.05 },
+  { kind: "succulent", u: -3.35, v: -3.15, s: 1.05 },
+  { kind: "plant", u: 3.35, v: 3.2, s: 0.98 },
+  { kind: "stone", u: -2.45, v: -2.55, s: 0.68, rot: 0.4 },
+  { kind: "stone", u: 2.55, v: 2.45, s: 0.68, rot: 1.7 },
 
-  // --- Ring 3: Perimeter wooden fencing, outer hedges & dappled trees ------
-  { kind: "fence", u: -4.35, v: 4.85, rot: 0.08 },
-  { kind: "fence", u: -2.16, v: 5.1, rot: 0.03 },
-  { kind: "fence", u: 2.16, v: 5.1, rot: -0.03 },
-  { kind: "fence", u: 4.35, v: 4.85, rot: -0.08 },
-  { kind: "fence", u: -4.75, v: -4.35, rot: 0.82, s: 0.94 },
-  { kind: "fence", u: 4.75, v: -4.35, rot: -0.82, s: 0.94 },
-  { kind: "fence", u: -6.5, v: -1.9, rot: 1.52, s: 0.92 },
-  { kind: "fence", u: 6.5, v: -1.9, rot: -1.52, s: 0.92 },
-  { kind: "fence", u: -6.5, v: 1.9, rot: 1.62, s: 0.92 },
-  { kind: "fence", u: 6.5, v: 1.9, rot: -1.62, s: 0.92 },
-  { kind: "fence", u: -2.35, v: -6.35, rot: 0.08, s: 0.94 },
-  { kind: "fence", u: 2.35, v: -6.35, rot: -0.08, s: 0.94 },
-  // Outer perimeter shrubs
-  { kind: "bush", u: -7.9, v: 4.9, s: 1.32 },
-  { kind: "bush", u: 7.9, v: 4.9, s: 1.28 },
-  { kind: "bush", u: -7.8, v: -5.1, s: 1.26 },
-  { kind: "bush", u: 7.8, v: -5.1, s: 1.3 },
-  { kind: "bush", u: 0, v: 8.6, s: 1.35 },
-  { kind: "bush", u: -8.6, v: 0.4, s: 1.25 },
-  { kind: "bush", u: 8.6, v: -0.4, s: 1.25 },
-  { kind: "bush", u: 0, v: -8.6, s: 1.28 },
-  // Stylized dappled garden trees framing 360° horizon
-  { kind: "tree", u: -7.6, v: 8.4, s: 1.38, rot: 0.4 },
-  { kind: "tree", u: 7.6, v: 8.2, s: 1.42, rot: -0.7 },
-  { kind: "tree", u: -10.8, v: 2.2, s: 1.32, rot: 1.2 },
-  { kind: "tree", u: 10.6, v: 2.6, s: 1.36, rot: 2.1 },
-  { kind: "tree", u: -10.4, v: -4.2, s: 1.28, rot: 0.8 },
-  { kind: "tree", u: 10.4, v: -4.4, s: 1.34, rot: -1.3 },
-  { kind: "tree", u: -6.8, v: -9.2, s: 1.3, rot: 2.4 },
-  { kind: "tree", u: 6.8, v: -9.2, s: 1.35, rot: -0.5 },
-  { kind: "tree", u: -2.8, v: 10.6, s: 1.45, rot: 1.8 },
-  { kind: "tree", u: 3.1, v: 10.4, s: 1.28, rot: 0.2 },
+  // --- Ring 2: Courtyard Perimeter Gateways, String Lights & Cozy Hubs (r = 5.6 .. 9.0) ---
+  { kind: "arch", u: 0, v: 5.95, rot: 0, s: 1.0 },
+  { kind: "fairy", u: -3.75, v: 5.35, rot: radialTan(-3.75, 5.35), s: 0.92 },
+  { kind: "fairy", u: 3.75, v: 5.35, rot: radialTan(3.75, 5.35), s: 0.92 },
+  { kind: "trellis", u: -5.45, v: 5.55, rot: 0.78, s: 0.96 },
+  { kind: "trellis", u: 5.45, v: 5.55, rot: -0.78, s: 0.96 },
+  { kind: "trellis", u: -5.5, v: -5.45, rot: 2.35, s: 0.92 },
+  { kind: "trellis", u: 5.5, v: -5.45, rot: -2.35, s: 0.92 },
+  { kind: "birdbath", u: -7.4, v: 3.65, rot: 0.4, s: 1.02 },
+  { kind: "birdbath", u: 7.45, v: -3.55, rot: -0.8, s: 0.98 },
+  { kind: "planter", u: -2.15, v: 7.25, rot: 0.15, s: 1.02 },
+  { kind: "planter", u: 2.15, v: 7.25, rot: -0.15, s: 1.02 },
+  { kind: "planter", u: -7.55, v: 1.95, rot: 1.38, s: 1.0 },
+  { kind: "planter", u: 7.55, v: -1.95, rot: 1.38, s: 1.0 },
+  { kind: "log-pile", u: 7.05, v: 4.95, rot: -0.55, s: 1.04 },
+  { kind: "log-pile", u: -7.6, v: -4.6, rot: 0.65, s: 1.0 },
+  { kind: "mushrooms", u: -5.3, v: -7.1, rot: 0.4, s: 1.05 },
+  { kind: "mushrooms", u: 8.65, v: 2.95, rot: -0.7, s: 1.02 },
+  { kind: "mushrooms", u: -3.2, v: 8.6, rot: 1.1, s: 1.0 },
+  { kind: "lamppost", u: 1.45, v: 8.4, rot: -2.5, s: 1.0 },
+  { kind: "lamppost", u: -1.45, v: -8.4, rot: 0.6, s: 1.0 },
+  { kind: "lamppost", u: -8.2, v: -1.35, rot: 1.6, s: 0.98 },
+  { kind: "lamppost", u: 8.2, v: 1.35, rot: -1.5, s: 0.98 },
+  { kind: "succulent", u: -3.65, v: 6.95, s: 0.95 },
+  { kind: "succulent", u: 3.65, v: 6.95, s: 0.95 },
+  { kind: "plant", u: -7.35, v: -2.65, s: 1.08 },
+  { kind: "plant", u: 7.35, v: 2.65, s: 1.08 },
+  { kind: "plant", u: 3.6, v: -6.95, s: 1.04 },
+  { kind: "plant", u: -3.6, v: -6.95, s: 1.04 },
+
+  // --- Ring 2b: Shrubs & Wildflower beds tucked safely between hubs ---
+  { kind: "bush", u: -6.15, v: 3.9, s: 0.92 },
+  { kind: "bush", u: 6.15, v: 3.9, s: 0.92 },
+  { kind: "bush", u: -6.15, v: -3.9, s: 0.92 },
+  { kind: "bush", u: 6.15, v: -3.9, s: 0.92 },
+  { kind: "bush", u: -3.95, v: 4.45, s: 0.8 },
+  { kind: "bush", u: 3.95, v: 4.45, s: 0.8 },
+  { kind: "bush", u: -2.25, v: -7.25, s: 0.92 },
+  { kind: "bush", u: 2.25, v: -7.25, s: 0.92 },
+  { kind: "flower", u: -3.7, v: 5.55, s: 0.94 },
+  { kind: "flower", u: 3.7, v: 5.55, s: 0.94 },
+  { kind: "flower", u: -5.65, v: 1.2, s: 0.94 },
+  { kind: "flower", u: 5.65, v: -1.2, s: 0.94 },
+  { kind: "flower", u: -5.65, v: -1.15, s: 0.92 },
+  { kind: "flower", u: 5.65, v: 1.15, s: 0.92 },
+  { kind: "flower", u: -1.35, v: 6.3, s: 0.88 },
+  { kind: "flower", u: 1.35, v: 6.3, s: 0.88 },
+  { kind: "flower", u: -1.35, v: -6.3, s: 0.88 },
+  { kind: "flower", u: 1.35, v: -6.3, s: 0.88 },
+  { kind: "flower", u: -3.85, v: -5.45, s: 0.92 },
+  { kind: "flower", u: 3.85, v: -5.45, s: 0.92 },
+
+  // --- Ring 3: Expanded Screen-Filling Grove, Pines, Hedges, Wings & Corners (r = 8.5 .. 16.5) ---
+  { kind: "lamppost", u: -8.6, v: 5.2, rot: -1.0, s: 1.0 },
+  { kind: "lamppost", u: 8.6, v: 5.2, rot: 1.0, s: 1.0 },
+  { kind: "bush", u: -8.8, v: 3.4, s: 1.24 },
+  { kind: "bush", u: 8.8, v: 3.4, s: 1.24 },
+  { kind: "bush", u: -9.2, v: -3.2, s: 1.22 },
+  { kind: "bush", u: 9.2, v: -3.2, s: 1.22 },
+  { kind: "bush", u: -5.4, v: 8.4, s: 1.18 },
+  { kind: "bush", u: 5.4, v: 8.4, s: 1.18 },
+  { kind: "bush", u: -5.6, v: -8.2, s: 1.18 },
+  { kind: "bush", u: 5.6, v: -8.2, s: 1.18 },
+  { kind: "bush", u: 1.6, v: 10.6, s: 1.22 },
+  { kind: "bush", u: -1.8, v: -10.8, s: 1.24 },
+  { kind: "pine-tree", u: -9.2, v: 7.4, s: 1.32, rot: 0.3 },
+  { kind: "pine-tree", u: 9.2, v: 7.2, s: 1.35, rot: -0.5 },
+  { kind: "pine-tree", u: -11.4, v: 0.8, s: 1.28, rot: 0.8 },
+  { kind: "pine-tree", u: 11.4, v: -0.8, s: 1.3, rot: -0.9 },
+  { kind: "pine-tree", u: -9.6, v: -7.2, s: 1.3, rot: 1.4 },
+  { kind: "pine-tree", u: 9.6, v: -7.2, s: 1.34, rot: -1.1 },
+  { kind: "pine-tree", u: -4.2, v: 12.2, s: 1.36, rot: 0.2 },
+  { kind: "pine-tree", u: 4.4, v: -12.2, s: 1.32, rot: 2.1 },
+  { kind: "tree", u: -6.8, v: 9.8, s: 1.36, rot: 0.4 },
+  { kind: "tree", u: 6.8, v: 9.6, s: 1.4, rot: -0.7 },
+  { kind: "tree", u: -11.2, v: 4.2, s: 1.34, rot: 1.2 },
+  { kind: "tree", u: 11.2, v: 4.0, s: 1.36, rot: 2.1 },
+  { kind: "tree", u: -11.0, v: -3.6, s: 1.32, rot: 0.8 },
+  { kind: "tree", u: 11.0, v: -3.8, s: 1.34, rot: -1.3 },
+  { kind: "tree", u: -6.8, v: -10.2, s: 1.32, rot: 2.4 },
+  { kind: "tree", u: 6.8, v: -10.2, s: 1.35, rot: -0.5 },
+  { kind: "tree", u: -2.6, v: 13.8, s: 1.42, rot: 1.8 },
+  { kind: "tree", u: 3.2, v: 13.4, s: 1.34, rot: 0.2 },
+  { kind: "tree", u: -2.4, v: -13.6, s: 1.36, rot: 0.9 },
+  { kind: "tree", u: 3.4, v: -13.2, s: 1.38, rot: -1.4 },
+  // Outer ground flowers & grass tufts across left/right wings & far corners
+  { kind: "flower", u: -8.6, v: 1.6, s: 1.0 },
+  { kind: "flower", u: 8.6, v: -1.6, s: 1.0 },
+  { kind: "flower", u: -9.8, v: -1.8, s: 0.96 },
+  { kind: "flower", u: 9.8, v: 1.8, s: 0.96 },
+  { kind: "flower", u: -7.4, v: 6.2, s: 1.0 },
+  { kind: "flower", u: 7.4, v: 6.2, s: 1.0 },
+  { kind: "flower", u: -7.4, v: -6.2, s: 1.0 },
+  { kind: "flower", u: 7.4, v: -6.2, s: 1.0 },
+  { kind: "flower", u: -2.8, v: 10.6, s: 0.98 },
+  { kind: "flower", u: 2.8, v: 10.6, s: 0.98 },
+  { kind: "flower", u: -2.8, v: -10.4, s: 0.98 },
+  { kind: "flower", u: 2.8, v: -10.4, s: 0.98 },
+  { kind: "stone", u: -7.8, v: 2.8, s: 0.96 },
+  { kind: "stone", u: 7.8, v: -2.8, s: 0.96 },
+  { kind: "stone", u: -4.4, v: 7.6, s: 0.94 },
+  { kind: "stone", u: 4.4, v: 7.6, s: 0.94 },
+  { kind: "stone", u: -4.6, v: -7.8, s: 0.94 },
+  { kind: "stone", u: 4.6, v: -7.8, s: 0.94 },
+  { kind: "grass-tuft", u: -9.4, v: 5.4, s: 1.1 },
+  { kind: "grass-tuft", u: 9.4, v: 5.4, s: 1.1 },
+  { kind: "grass-tuft", u: -9.6, v: -5.2, s: 1.1 },
+  { kind: "grass-tuft", u: 9.6, v: -5.2, s: 1.1 },
+  { kind: "grass-tuft", u: -10.6, v: 2.4, s: 1.05 },
+  { kind: "grass-tuft", u: 10.6, v: 2.4, s: 1.05 },
+  { kind: "grass-tuft", u: -10.6, v: -2.2, s: 1.05 },
+  { kind: "grass-tuft", u: 10.6, v: -2.2, s: 1.05 },
+  { kind: "grass-tuft", u: -7.2, v: 4.2, s: 0.98 },
+  { kind: "grass-tuft", u: 7.2, v: 4.2, s: 0.98 },
+  { kind: "grass-tuft", u: -7.2, v: -4.2, s: 0.98 },
+  { kind: "grass-tuft", u: 7.2, v: -4.2, s: 0.98 },
+  { kind: "grass-tuft", u: -4.2, v: 9.4, s: 1.05 },
+  { kind: "grass-tuft", u: 4.2, v: 9.4, s: 1.05 },
+  { kind: "grass-tuft", u: -4.2, v: -9.4, s: 1.05 },
+  { kind: "grass-tuft", u: 4.2, v: -9.4, s: 1.05 },
+  { kind: "grass-tuft", u: -1.4, v: 12.2, s: 1.1 },
+  { kind: "grass-tuft", u: 1.4, v: 12.2, s: 1.1 },
+  { kind: "grass-tuft", u: -1.4, v: -12.0, s: 1.1 },
+  { kind: "grass-tuft", u: 1.4, v: -12.0, s: 1.1 },
+  { kind: "grass-tuft", u: -6.4, v: 7.8, s: 1.05 },
+  { kind: "grass-tuft", u: 6.4, v: 7.8, s: 1.05 },
+  { kind: "grass-tuft", u: -6.4, v: -7.8, s: 1.05 },
+  { kind: "grass-tuft", u: 6.4, v: -7.8, s: 1.05 },
 ];
 
 function cloneModel(template: THREE.Object3D): THREE.Group {
@@ -915,12 +979,12 @@ export default function ToyBoard(props: BoardViewProps) {
     keyLight.position.set(6.5, 14, 7.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(compactDevice ? 1024 : 2048, compactDevice ? 1024 : 2048);
-    keyLight.shadow.camera.left = -10.5;
-    keyLight.shadow.camera.right = 10.5;
-    keyLight.shadow.camera.top = 10.5;
-    keyLight.shadow.camera.bottom = -10.5;
+    keyLight.shadow.camera.left = -16.5;
+    keyLight.shadow.camera.right = 16.5;
+    keyLight.shadow.camera.top = 16.5;
+    keyLight.shadow.camera.bottom = -16.5;
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 42;
+    keyLight.shadow.camera.far = 48;
     keyLight.shadow.bias = -0.0004;
     keyLight.shadow.normalBias = 0.03;
     keyLight.shadow.radius = 4;
@@ -948,50 +1012,18 @@ export default function ToyBoard(props: BoardViewProps) {
     worldRoot.add(boardRoot);
     scene.add(worldRoot);
 
-    // --- Lush miniature lawn & carved stone patio -------------------------
+    // --- Seamless expansive lawn & carved stone patio -------------------------
     const grassTexture = makeGrassTexture();
     const lawnMat = new THREE.MeshStandardMaterial({
       map: grassTexture,
       color: 0xffffff,
-      roughness: 0.95,
+      roughness: 0.96,
     });
-    const lawn = new THREE.Mesh(new THREE.CylinderGeometry(20, 19.6, 0.5, 72), lawnMat);
-    lawn.position.y = GROUND_Y - 0.25;
+    const lawn = new THREE.Mesh(new THREE.CircleGeometry(58, 72), lawnMat);
+    lawn.rotation.x = -Math.PI / 2;
+    lawn.position.y = GROUND_Y - 0.002;
     lawn.receiveShadow = true;
     worldRoot.add(lawn);
-
-    const lawnRimMat = new THREE.MeshStandardMaterial({ color: PALETTE.grassDeep, roughness: 0.96 });
-    const lawnRim = new THREE.Mesh(new THREE.CylinderGeometry(20.2, 19.8, 0.24, 72), lawnRimMat);
-    lawnRim.position.y = GROUND_Y - 0.58;
-    lawnRim.receiveShadow = true;
-    worldRoot.add(lawnRim);
-
-    const patchMaterials: THREE.MeshStandardMaterial[] = [];
-    const patchGeometry = new THREE.CircleGeometry(1, 40);
-    const patches: [number, number, number, number, string][] = [
-      [-9.5, -8.5, 6.2, 4.0, PALETTE.grassLight],
-      [9.0, 4.5, 5.8, 3.8, PALETTE.grassLight],
-      [8.0, -8.0, 5.2, 3.5, PALETTE.grassDeep],
-      [-7.0, 7.5, 5.4, 3.6, PALETTE.grassDeep],
-      [0.5, 10.5, 7.2, 3.2, PALETTE.grassLight],
-      [1.0, -10.8, 6.8, 3.2, PALETTE.grassDeep],
-    ];
-    for (const [u, v, rx, rz, color] of patches) {
-      const [x, z] = groundToWorld(u, v);
-      const mat = new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.95,
-        transparent: true,
-        opacity: 0.85,
-      });
-      patchMaterials.push(mat);
-      const patch = new THREE.Mesh(patchGeometry, mat);
-      patch.rotation.x = -Math.PI / 2;
-      patch.position.set(x, GROUND_Y + 0.004, z);
-      patch.scale.set(rx, rz, 1);
-      patch.receiveShadow = true;
-      worldRoot.add(patch);
-    }
 
     // Carved stone patio curbing + cobblestone surface
     const patioTexture = makeStoneTexture();
@@ -1281,10 +1313,6 @@ export default function ToyBoard(props: BoardViewProps) {
       (sunHalo.material as THREE.SpriteMaterial).opacity = theme.lighting.haloOpacity;
 
       lawnMat.color.set(theme.surfaces.lawnTint);
-      lawnRimMat.color.set(theme.surfaces.lawnRim);
-      patchMaterials.forEach((mat, index) => {
-        mat.color.set(index % 2 === 0 ? theme.surfaces.patchLight : theme.surfaces.patchDeep);
-      });
       patioMat.color.set(theme.surfaces.patioTint);
       patioCurbMat.color.set(theme.surfaces.patioCurb);
       patioSlabMat.color.set(theme.surfaces.patioSlab);
@@ -1656,6 +1684,10 @@ export default function ToyBoard(props: BoardViewProps) {
       }
       const cell = pickCell(e.clientX, e.clientY);
       if (cell !== null) callbacksRef.current.onCellClick(cell);
+      if (e.pointerType !== "mouse" && hoveredCell !== null) {
+        hoveredCell = null;
+        callbacksRef.current.onHoverCell(null);
+      }
     };
 
     const onPointerLeave = () => {
@@ -1820,18 +1852,26 @@ export default function ToyBoard(props: BoardViewProps) {
           if (scoreX?.group.visible) scoreX.animator.notify("siblingWave");
         };
 
-        // Instanced batching for all garden props across the 3 rings
+        // Instanced batching for all garden props across the 3 rings & wings
         const swayAmounts: Partial<Record<PropKind, number>> = {
           flower: 0.075,
           plant: 0.045,
           succulent: 0.028,
           bush: 0.022,
           tree: 0.016,
+          "pine-tree": 0.014,
+          "grass-tuft": 0.06,
         };
         const instancedKinds: PropKind[] = [
           "flagstone",
           "stone",
           "lantern",
+          "lamppost",
+          "arch",
+          "birdbath",
+          "planter",
+          "mushrooms",
+          "log-pile",
           "trellis",
           "bench",
           "watering-can",
@@ -1841,6 +1881,8 @@ export default function ToyBoard(props: BoardViewProps) {
           "bush",
           "flower",
           "tree",
+          "pine-tree",
+          "grass-tuft",
         ];
 
         for (const kind of instancedKinds) {
@@ -1902,7 +1944,13 @@ export default function ToyBoard(props: BoardViewProps) {
               yOffset,
               z,
               rotY:
-                kind === "fence" || kind === "trellis" || kind === "bench"
+                kind === "fence" ||
+                kind === "trellis" ||
+                kind === "bench" ||
+                kind === "arch" ||
+                kind === "planter" ||
+                kind === "log-pile" ||
+                kind === "lamppost"
                   ? ROT_U + (entry.rot ?? 0)
                   : entry.rot !== undefined
                     ? entry.rot
@@ -1912,23 +1960,51 @@ export default function ToyBoard(props: BoardViewProps) {
             };
           });
 
-          // Warm glow halos for instanced lanterns
-          if (kind === "lantern") {
+          // Warm glow halos for lanterns, lampposts & archways
+          if (kind === "lantern" || kind === "lamppost") {
+            const hGlow = kind === "lamppost" ? 1.36 : 0.31;
+            const sGlow = kind === "lamppost" ? 1.7 : 1.3;
             for (const pl of placements) {
               const sprite = new THREE.Sprite(
                 new THREE.SpriteMaterial({
                   map: sunHaloTex,
                   color: 0xffdf8e,
                   transparent: true,
-                  opacity: 0.52,
+                  opacity: activeLanternGlowBase,
                   blending: THREE.AdditiveBlending,
                   depthWrite: false,
                 })
               );
-              sprite.position.set(pl.x, GROUND_Y + 0.31 * pl.scale, pl.z);
-              sprite.scale.setScalar(1.3 * pl.scale);
+              const fwd = kind === "lamppost" ? 0.18 * pl.scale : 0;
+              sprite.position.set(
+                pl.x + Math.sin(pl.rotY) * fwd,
+                GROUND_Y + hGlow * pl.scale,
+                pl.z + Math.cos(pl.rotY) * fwd
+              );
+              sprite.scale.setScalar(sGlow * pl.scale);
               worldRoot.add(sprite);
               lanternGlows.push({ sprite, phase: pl.phase });
+            }
+          } else if (kind === "arch") {
+            for (const pl of placements) {
+              for (const side of [-1, 1]) {
+                const lx = Math.cos(-pl.rotY) * (side * 0.78 * pl.scale);
+                const lz = Math.sin(-pl.rotY) * (side * 0.78 * pl.scale);
+                const sprite = new THREE.Sprite(
+                  new THREE.SpriteMaterial({
+                    map: sunHaloTex,
+                    color: 0xffdf8e,
+                    transparent: true,
+                    opacity: activeLanternGlowBase,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false,
+                  })
+                );
+                sprite.position.set(pl.x + lx, GROUND_Y + 1.35 * pl.scale, pl.z + lz);
+                sprite.scale.setScalar(1.15 * pl.scale);
+                worldRoot.add(sprite);
+                lanternGlows.push({ sprite, phase: pl.phase + side });
+              }
             }
           }
 
@@ -2908,10 +2984,6 @@ export default function ToyBoard(props: BoardViewProps) {
       patio.geometry.dispose();
       patioMat.dispose();
       patioTexture.dispose();
-      lawnRim.geometry.dispose();
-      lawnRimMat.dispose();
-      patchGeometry.dispose();
-      patchMaterials.forEach((m) => m.dispose());
       for (const ring of [hoverRing, selectedRing, ...winRings, ...hopDestRings]) {
         ring.geometry.dispose();
         (ring.material as THREE.Material).dispose();

@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Check, Copy, DoorOpen, Radio, Swords, UserPlus } from "lucide-react";
 import type { useOnlineRoom } from "@/hooks/useOnlineRoom";
+import { useAudio } from "@/providers/AudioProvider";
 import { HOVER_LIFT, SPRING_TACTILE, TAP_PRESS } from "@/lib/motion";
 
 type Props = {
@@ -17,6 +18,7 @@ type Props = {
 export default function OnlinePanel({ online }: Props) {
   const [joinInput, setJoinInput] = useState("");
   const { snapshot, busy, error, connection, copied } = online;
+  const { playChime } = useAudio();
   const reduced = useReducedMotion();
 
   const press = reduced ? undefined : TAP_PRESS;
@@ -43,13 +45,27 @@ export default function OnlinePanel({ online }: Props) {
             type="button"
             className="online-bar-btn"
             aria-label="Copy invite link"
-            onClick={() => void online.copyInvite()}
+            onClick={() => {
+              playChime("pop");
+              void online.copyInvite();
+            }}
             whileHover={lift}
             whileTap={press}
             transition={spring}
           >
-            {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-            <span>{copied ? "Copied" : "Copy"}</span>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={copied ? "copied" : "copy"}
+                className="inline-flex items-center gap-1"
+                initial={reduced ? { opacity: 0 } : { y: 6, opacity: 0 }}
+                animate={reduced ? { opacity: 1 } : { y: 0, opacity: 1 }}
+                exit={reduced ? { opacity: 0 } : { y: -6, opacity: 0 }}
+                transition={{ duration: 0.14 }}
+              >
+                {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                <span>{copied ? "Copied" : "Copy"}</span>
+              </motion.span>
+            </AnimatePresence>
           </motion.button>
           {(snapshot.state.winner || snapshot.state.draw) && (
             <motion.button
@@ -186,13 +202,27 @@ export default function OnlinePanel({ online }: Props) {
           <motion.button
             type="button"
             className="online-btn online-btn--primary"
-            onClick={() => void online.copyInvite()}
+            onClick={() => {
+              playChime("pop");
+              void online.copyInvite();
+            }}
             whileHover={lift}
             whileTap={press}
             transition={spring}
           >
-            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-            {copied ? "Link copied!" : "Copy invite link"}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={copied ? "copied-lg" : "copy-lg"}
+                className="inline-flex items-center gap-1.5"
+                initial={reduced ? { opacity: 0 } : { y: 6, opacity: 0 }}
+                animate={reduced ? { opacity: 1 } : { y: 0, opacity: 1 }}
+                exit={reduced ? { opacity: 0 } : { y: -6, opacity: 0 }}
+                transition={{ duration: 0.14 }}
+              >
+                {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                <span>{copied ? "Link copied!" : "Copy invite link"}</span>
+              </motion.span>
+            </AnimatePresence>
           </motion.button>
           <div className="waiting-dots" aria-live="polite">
             Waiting for opponent<span>.</span>

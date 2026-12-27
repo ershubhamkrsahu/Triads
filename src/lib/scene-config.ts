@@ -60,6 +60,14 @@ export const MODEL_FILES = [
   "bench.glb",
   "watering-can.glb",
   "butterfly.glb",
+  "pine-tree.glb",
+  "arch.glb",
+  "birdbath.glb",
+  "planter.glb",
+  "mushrooms.glb",
+  "log-pile.glb",
+  "lamppost.glb",
+  "grass-tuft.glb",
 ] as const;
 
 export interface GardenTheme {
@@ -312,8 +320,8 @@ const TIME_RIGS: Record<
 > = {
   day: {
     spring: {
-      sky: { top: "#CBE7F7", horizon: "#F3EBD8", ground: "#BFD4A6", sun: "#FFF2D2", sunStrength: 0.42 },
-      fog: { color: "#EDE8CD", density: 0.0108 },
+      sky: { top: "#CBE7F7", horizon: "#F3EBD8", ground: "#EBE7CE", sun: "#FFF2D2", sunStrength: 0.42 },
+      fog: { color: "#EBE7CE", density: 0.0135 },
       lighting: {
         hemiSky: "#DFF1FF",
         hemiGround: "#84A66A",
@@ -329,10 +337,10 @@ const TIME_RIGS: Record<
         haloColor: "#FFF3CB",
         haloOpacity: 0.28,
         lanternPointColor: "#FFC66D",
-        lanternPointIntensity: 0.22,
-        lanternGlowBase: 0.36,
-        fairyBaseOpacity: 0.42,
-        bulbEmissive: 1.05,
+        lanternPointIntensity: 0.14,
+        lanternGlowBase: 0.08,
+        fairyBaseOpacity: 0.09,
+        bulbEmissive: 0.28,
       },
       pollenColor: "#FFF2C2",
       pollenOpacity: 0.82,
@@ -340,8 +348,8 @@ const TIME_RIGS: Record<
       petalOpacity: 0.92,
     },
     summer: {
-      sky: { top: "#CDE6EF", horizon: "#E8E5C3", ground: "#B4C798", sun: "#FFF1D4", sunStrength: 0.42 },
-      fog: { color: "#E8E5C3", density: 0.0115 },
+      sky: { top: "#CDE6EF", horizon: "#E8E5C3", ground: "#E3E0BF", sun: "#FFF1D4", sunStrength: 0.42 },
+      fog: { color: "#E3E0BF", density: 0.014 },
       lighting: {
         hemiSky: "#D9EFFF",
         hemiGround: "#7B9B60",
@@ -357,10 +365,10 @@ const TIME_RIGS: Record<
         haloColor: "#FFF3CB",
         haloOpacity: 0.28,
         lanternPointColor: "#FFC66D",
-        lanternPointIntensity: 0.2,
-        lanternGlowBase: 0.38,
-        fairyBaseOpacity: 0.44,
-        bulbEmissive: 1.15,
+        lanternPointIntensity: 0.14,
+        lanternGlowBase: 0.08,
+        fairyBaseOpacity: 0.09,
+        bulbEmissive: 0.28,
       },
       pollenColor: "#FFF0B8",
       pollenOpacity: 0.84,
@@ -368,8 +376,8 @@ const TIME_RIGS: Record<
       petalOpacity: 0.9,
     },
     autumn: {
-      sky: { top: "#BDD0E4", horizon: "#F3D7B3", ground: "#C5AF82", sun: "#FFD38A", sunStrength: 0.5 },
-      fog: { color: "#E8CFAF", density: 0.012 },
+      sky: { top: "#BDD0E4", horizon: "#F3D7B3", ground: "#E7CEAC", sun: "#FFD38A", sunStrength: 0.5 },
+      fog: { color: "#E7CEAC", density: 0.0145 },
       lighting: {
         hemiSky: "#DCE6F2",
         hemiGround: "#9D7D4E",
@@ -385,10 +393,10 @@ const TIME_RIGS: Record<
         haloColor: "#FFDE9E",
         haloOpacity: 0.34,
         lanternPointColor: "#FFBC5E",
-        lanternPointIntensity: 0.35,
-        lanternGlowBase: 0.46,
-        fairyBaseOpacity: 0.5,
-        bulbEmissive: 1.35,
+        lanternPointIntensity: 0.18,
+        lanternGlowBase: 0.1,
+        fairyBaseOpacity: 0.11,
+        bulbEmissive: 0.34,
       },
       pollenColor: "#FFE099",
       pollenOpacity: 0.78,
@@ -396,8 +404,8 @@ const TIME_RIGS: Record<
       petalOpacity: 0.94,
     },
     winter: {
-      sky: { top: "#C7DFEE", horizon: "#EDF4F8", ground: "#CDDCE6", sun: "#FFFFFF", sunStrength: 0.34 },
-      fog: { color: "#E1ECF3", density: 0.011 },
+      sky: { top: "#C7DFEE", horizon: "#EDF4F8", ground: "#E3EDF5", sun: "#FFFFFF", sunStrength: 0.34 },
+      fog: { color: "#E3EDF5", density: 0.014 },
       lighting: {
         hemiSky: "#E8F4FF",
         hemiGround: "#9DB2C2",
@@ -413,10 +421,10 @@ const TIME_RIGS: Record<
         haloColor: "#FFFFFF",
         haloOpacity: 0.24,
         lanternPointColor: "#FFC978",
-        lanternPointIntensity: 0.38,
-        lanternGlowBase: 0.46,
-        fairyBaseOpacity: 0.52,
-        bulbEmissive: 1.35,
+        lanternPointIntensity: 0.22,
+        lanternGlowBase: 0.11,
+        fairyBaseOpacity: 0.12,
+        bulbEmissive: 0.35,
       },
       pollenColor: "#FFFFFF",
       pollenOpacity: 0.74,
@@ -426,8 +434,8 @@ const TIME_RIGS: Record<
   },
   night: {
     spring: {
-      sky: { top: "#19203E", horizon: "#323D68", ground: "#222D48", sun: "#D8E4FF", sunStrength: 0.22 },
-      fog: { color: "#283358", density: 0.013 },
+      sky: { top: "#19203E", horizon: "#323D68", ground: "#283358", sun: "#D8E4FF", sunStrength: 0.22 },
+      fog: { color: "#283358", density: 0.016 },
       lighting: {
         hemiSky: "#7D95D6",
         hemiGround: "#2E3C49",
@@ -454,8 +462,8 @@ const TIME_RIGS: Record<
       petalOpacity: 0.78,
     },
     summer: {
-      sky: { top: "#13203A", horizon: "#253F5A", ground: "#1C3040", sun: "#D7EAFF", sunStrength: 0.22 },
-      fog: { color: "#20364D", density: 0.0135 },
+      sky: { top: "#13203A", horizon: "#253F5A", ground: "#20364D", sun: "#D7EAFF", sunStrength: 0.22 },
+      fog: { color: "#20364D", density: 0.016 },
       lighting: {
         hemiSky: "#6D93CE",
         hemiGround: "#28403D",
@@ -482,8 +490,8 @@ const TIME_RIGS: Record<
       petalOpacity: 0.7,
     },
     autumn: {
-      sky: { top: "#221A34", horizon: "#43304B", ground: "#2D2337", sun: "#FFE2AE", sunStrength: 0.28 },
-      fog: { color: "#342840", density: 0.0135 },
+      sky: { top: "#221A34", horizon: "#43304B", ground: "#342840", sun: "#FFE2AE", sunStrength: 0.28 },
+      fog: { color: "#342840", density: 0.0165 },
       lighting: {
         hemiSky: "#8C82BA",
         hemiGround: "#3F3134",
@@ -510,8 +518,8 @@ const TIME_RIGS: Record<
       petalOpacity: 0.76,
     },
     winter: {
-      sky: { top: "#152238", horizon: "#2D4565", ground: "#23364D", sun: "#E6F3FF", sunStrength: 0.25 },
-      fog: { color: "#253B55", density: 0.0125 },
+      sky: { top: "#152238", horizon: "#2D4565", ground: "#253B55", sun: "#E6F3FF", sunStrength: 0.25 },
+      fog: { color: "#253B55", density: 0.0155 },
       lighting: {
         hemiSky: "#8CB0E0",
         hemiGround: "#485C72",

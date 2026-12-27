@@ -28,6 +28,9 @@ export type Chime =
   | "win"
   | "restart"
   | "click"
+  | "tick"
+  | "pop"
+  | "whoosh"
   | "poke"
   | "cheer"
   | "threat"
@@ -639,8 +642,13 @@ export function AudioProvider({ children }: { children: ReactNode }) {
         const volumeScale = state.sfxVolume;
         const start = ctx.currentTime + 0.008;
 
-        // Subtle pitch variation prevents ear fatigue on repeated placement/hop moves.
-        const jitter = kind === "place" || kind === "hop" ? 0.985 + Math.random() * 0.03 : 1;
+        // Subtle pitch variation prevents ear fatigue on repeated moves and hovers.
+        const jitter =
+          kind === "tick" || kind === "pop"
+            ? 0.94 + Math.random() * 0.12
+            : kind === "place" || kind === "hop"
+              ? 0.985 + Math.random() * 0.03
+              : 1;
 
         const playTone = (
           freq: number,
@@ -712,6 +720,17 @@ export function AudioProvider({ children }: { children: ReactNode }) {
         } else if (kind === "click") {
           triggerNoise(ctx, start, 0.022, 1900, 1200, 4, 0.015 * volumeScale);
           playTone(760, 0, 0.042, "sine", 0.02);
+        } else if (kind === "tick") {
+          // Ultra-lightweight wooden card/keycap hover detent
+          triggerNoise(ctx, start, 0.014, 2600, 1700, 5.2, 0.008 * volumeScale);
+          playTone(1380, 0, 0.024, "sine", 0.01, 920);
+        } else if (kind === "pop") {
+          // Crisp cork/ceramic pop for spark bursts & switches
+          playTone(460, 0, 0.055, "sine", 0.026, 980);
+          playTone(1480, 0.022, 0.05, "triangle", 0.014);
+        } else if (kind === "whoosh") {
+          // Soft airy sweep for popovers and drawers
+          triggerNoise(ctx, start, 0.1, 460, 1320, 2.0, 0.016 * volumeScale);
         } else if (kind === "poke") {
           // Soft clay squeak-pop
           playTone(740, 0, 0.075, "triangle", 0.045, 1120);

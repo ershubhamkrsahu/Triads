@@ -11,6 +11,7 @@ import "./tailwind.css";
 import { PlayerProvider } from "@/providers/PlayerProvider";
 import { AudioProvider } from "@/providers/AudioProvider";
 import { AtmosphereProvider } from "@/providers/AtmosphereProvider";
+import { TactileProvider } from "@/components/TactileLayer";
 import PlayerModals from "@/components/PlayerModals";
 import CookieNotice from "@/components/CookieNotice";
 import { getSiteUrl } from "@/lib/site-url";
@@ -85,9 +86,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <PlayerProvider>
           <AtmosphereProvider>
             <AudioProvider>
-              {children}
-              <PlayerModals />
-              <CookieNotice />
+              <TactileProvider>
+                {children}
+                <PlayerModals />
+                <CookieNotice />
+              </TactileProvider>
             </AudioProvider>
           </AtmosphereProvider>
         </PlayerProvider>

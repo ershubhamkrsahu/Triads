@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Play } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
 import { HopDiagram, PlaceDiagram, WinDiagram } from "@/components/RulesDiagrams";
+import { useAudio } from "@/providers/AudioProvider";
 import {
   EASE_OUT_EXPO,
   HOVER_LIFT,
@@ -48,11 +49,16 @@ const SHORTCUTS = [
 
 export default function RulesPage() {
   const reduced = useReducedMotion();
+  const { playChime } = useAudio();
   const [active, setActive] = useState(0);
   const step = STEPS[active];
   const Diagram = step.Diagram;
 
-  const go = (next: number) => setActive(Math.max(0, Math.min(STEPS.length - 1, next)));
+  const go = (next: number) => {
+    const clamped = Math.max(0, Math.min(STEPS.length - 1, next));
+    if (clamped !== active) playChime("tick");
+    setActive(clamped);
+  };
 
   return (
     <main className="site-page rules-page">
@@ -87,7 +93,10 @@ export default function RulesPage() {
                     aria-controls="rule-stage-panel"
                     tabIndex={selected ? 0 : -1}
                     className={`rule-tab${selected ? " is-active" : ""}`}
-                    onClick={() => setActive(index)}
+                    onClick={() => {
+                      if (!selected) playChime("tick");
+                      setActive(index);
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === "ArrowRight") go(index + 1);
                       if (event.key === "ArrowLeft") go(index - 1);

@@ -9,6 +9,8 @@ import {
   SEASON_META,
   SEASONS,
   TIME_META,
+  UI_THEME_META,
+  UI_THEMES,
   type SeasonSelection,
   type TimeSelection,
 } from "@/lib/atmosphere";
@@ -38,13 +40,16 @@ export default function AtmospherePill() {
     seasonSelection,
     timeOfDay,
     season,
+    uiTheme,
     setTimeSelection,
     setSeasonSelection,
+    setUiTheme,
     reroll,
   } = useAtmosphere();
   const { playChime } = useAudio();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
+  const [rollCount, setRollCount] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const reveal = panelReveal(reduced);
 
@@ -81,7 +86,7 @@ export default function AtmospherePill() {
         aria-haspopup="dialog"
         title={`${TIME_META[timeOfDay].short} · ${SEASON_META[season].label}`}
         onClick={() => {
-          playChime("click");
+          playChime(open ? "click" : "whoosh");
           setOpen((v) => !v);
         }}
         whileHover={hover}
@@ -123,16 +128,59 @@ export default function AtmospherePill() {
                 aria-label="Roll random time and season"
                 title="Surprise me"
                 onClick={() => {
-                  playChime("click");
+                  playChime("pop");
+                  setRollCount((c) => c + 1);
                   reroll();
                 }}
                 whileHover={hover}
                 whileTap={tap}
                 transition={SPRING_TACTILE}
               >
-                <Shuffle size={13} aria-hidden="true" />
+                <motion.span
+                  className="inline-flex"
+                  animate={reduced ? undefined : { rotate: rollCount * 180 }}
+                  transition={SPRING_TACTILE}
+                >
+                  <Shuffle size={13} aria-hidden="true" />
+                </motion.span>
                 <span>Random</span>
               </motion.button>
+            </div>
+
+            <div className="atmosphere-section">
+              <span className="music-slider__head">Website Theme</span>
+              <div className="theme-grid" role="group" aria-label="Website theme">
+                {UI_THEMES.map((id) => {
+                  const meta = UI_THEME_META[id];
+                  const selected = uiTheme === id;
+                  return (
+                    <motion.button
+                      key={id}
+                      type="button"
+                      className={`theme-swatch${selected ? " is-active" : ""}`}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        playChime("pop");
+                        setUiTheme(id);
+                      }}
+                      whileHover={reduced ? undefined : { y: -1 }}
+                      whileTap={reduced ? undefined : { scale: 0.94 }}
+                      transition={SPRING_TACTILE}
+                    >
+                      <motion.span
+                        className="theme-swatch__dot"
+                        style={{
+                          background: `linear-gradient(135deg, ${meta.bg} 55%, ${meta.accent} 55%)`,
+                        }}
+                        animate={reduced ? undefined : { rotate: selected ? 180 : 0, scale: selected ? 1.12 : 1 }}
+                        transition={SPRING_TACTILE}
+                        aria-hidden="true"
+                      />
+                      <span>{meta.label}</span>
+                    </motion.button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="atmosphere-section">
@@ -152,11 +200,18 @@ export default function AtmospherePill() {
                         className={selected ? "is-active" : ""}
                         aria-pressed={selected}
                         onClick={() => {
-                          playChime("click");
+                          if (!selected) playChime("tick");
                           setTimeSelection(opt.id);
                         }}
                       >
-                        {opt.label}
+                        {selected && (
+                          <motion.span
+                            className="atmo-seg-pill"
+                            layoutId="atmo-time-pill"
+                            transition={reduced ? { duration: 0 } : SPRING_TACTILE}
+                          />
+                        )}
+                        <span className="atmo-seg-label">{opt.label}</span>
                       </button>
                     </Fragment>
                   );
@@ -185,11 +240,18 @@ export default function AtmospherePill() {
                         className={selected ? "is-active" : ""}
                         aria-pressed={selected}
                         onClick={() => {
-                          playChime("click");
+                          if (!selected) playChime("tick");
                           setSeasonSelection(opt.id);
                         }}
                       >
-                        {opt.label}
+                        {selected && (
+                          <motion.span
+                            className="atmo-seg-pill"
+                            layoutId="atmo-season-pill"
+                            transition={reduced ? { duration: 0 } : SPRING_TACTILE}
+                          />
+                        )}
+                        <span className="atmo-seg-label">{opt.label}</span>
                       </button>
                     </Fragment>
                   );

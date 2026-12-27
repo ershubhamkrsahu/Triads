@@ -19,6 +19,33 @@ import type {
 } from "@/lib/player-types";
 
 const GUEST_ID_KEY = "triad-guest-id";
+const PROFILE_CACHE_KEY = "triad-session-profile-v1";
+const OAUTH_PENDING_KEY = "triad-oauth-pending";
+
+function readCachedProfile(): PlayerProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PlayerProfile;
+    return parsed && typeof parsed.id === "string" && !parsed.isGuest ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(profile: PlayerProfile | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (profile && !profile.isGuest) {
+      window.sessionStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
+    } else {
+      window.sessionStorage.removeItem(PROFILE_CACHE_KEY);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export interface SignInModalState {
   open: boolean;
@@ -85,10 +112,10 @@ export function PlayerProvider({
   const mergeAttemptRef = useRef(false);
   const refreshSeqRef = useRef(0);
 
-  const tryMergeGuest = useCallback(async (signedIn: PlayerProfile): Promise<boolean> => {
-    if (signedIn.isGuest || typeof window === "undefined") return false;
+  const tryMergeGuest = useCallback(async (signedIn: PlayerProfile): Promise<PlayerProfile | null> => {
+    if (signedIn.isGuest || typeof window === "undefined") return null;
     const stored = window.localStorage.getItem(GUEST_ID_KEY);
-    if (!stored || mergeAttemptRef.current) return false;
+    if (!stored || mergeAttemptRef.current) return null;
     mergeAttemptRef.current = true;
     try {
       // The httpOnly guest cookie holds the signed guest token. localStorage only
@@ -101,6 +128,7 @@ export function PlayerProvider({
       if (response.ok) {
         const data = (await response.json().catch(() => ({}))) as {
           merged?: boolean;
+          player?: PlayerProfile | null;
           migrated?: { xp?: number; coins?: number; matches?: number };
         };
         window.localStorage.removeItem(GUEST_ID_KEY);
@@ -111,16 +139,21 @@ export function PlayerProvider({
           setMergedNotice(
             `Guest progress merged: +${xp} XP, +${coins} coins${mergedMatches ? ` and ${mergedMatches} ${mergedMatches === 1 ? "match" : "matches"}` : ""}.`
           );
-          return true;
+          if (data.player) {
+            setPlayer(data.player);
+            writeCachedProfile(data.player);
+            return data.player;
+          }
+          return signedIn;
         }
-        return false;
+        return null;
       }
       if (response.status === 401 || response.status === 400) {
         window.localStorage.removeItem(GUEST_ID_KEY);
       }
-      return false;
+      return null;
     } catch {
-      return false;
+      return null;
     } finally {
       mergeAttemptRef.current = false;
     }
@@ -133,26 +166,41 @@ export function PlayerProvider({
       try {
         const response = await fetch("/api/player/me", { cache: "no-store" });
         if (!response.ok) return;
-        let data = (await response.json()) as PlayerMeResponse;
+        const data = (await response.json()) as PlayerMeResponse;
         if (seq !== refreshSeqRef.current) return;
-        if (allowMerge && data.player && !data.player.isGuest) {
-          const merged = await tryMergeGuest(data.player);
-          if (merged) {
-            // Pull the merged totals + history without re-running the merge.
-            const mergedResponse = await fetch("/api/player/me", { cache: "no-store" });
-            if (mergedResponse.ok) {
-              data = (await mergedResponse.json()) as PlayerMeResponse;
-            }
-          }
-        }
-        if (seq !== refreshSeqRef.current) return;
+
+        // Immediately reflect the Google or Guest profile in UI on first response
         setPlayer(data.player);
+        writeCachedProfile(data.player);
         setRecentMatches(data.recentMatches ?? []);
         setQuests(data.quests ?? []);
         setMockAuth(Boolean(data.mockAuth));
         setGoogleAuthConfigured(Boolean(data.googleAuthConfigured));
-        if (data.player?.isGuest && typeof window !== "undefined") {
-          window.localStorage.setItem(GUEST_ID_KEY, data.player.id);
+        setReady(true);
+        setAuthBusy(false);
+        if (typeof window !== "undefined") {
+          try {
+            window.sessionStorage.removeItem(OAUTH_PENDING_KEY);
+          } catch {
+            // ignore
+          }
+          if (data.player?.isGuest) {
+            window.localStorage.setItem(GUEST_ID_KEY, data.player.id);
+          }
+        }
+
+        // Run guest merge non-blocking in background and update totals cleanly in-place
+        if (allowMerge && data.player && !data.player.isGuest) {
+          void tryMergeGuest(data.player).then((mergedPlayer) => {
+            if (mergedPlayer && seq === refreshSeqRef.current) {
+              void fetch("/api/quests", { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((qData: { quests?: QuestView[] } | null) => {
+                  if (qData?.quests && seq === refreshSeqRef.current) setQuests(qData.quests);
+                })
+                .catch(() => undefined);
+            }
+          });
         }
       } catch {
         // Offline or transient error: keep whatever was hydrated server-side.
@@ -160,6 +208,7 @@ export function PlayerProvider({
         if (seq === refreshSeqRef.current) {
           setReady(true);
           setLoading(false);
+          setAuthBusy(false);
         }
       }
     },
@@ -182,11 +231,24 @@ export function PlayerProvider({
     }
   }, []);
 
-  // Initial hydration + guest account creation (first visit).
+  // Instantaneous pre-paint session cache restore + immediate server refresh
   useEffect(() => {
+    const cached = readCachedProfile();
+    const pendingOAuth =
+      typeof window !== "undefined" &&
+      (() => {
+        try {
+          return window.sessionStorage.getItem(OAUTH_PENDING_KEY) === "1";
+        } catch {
+          return false;
+        }
+      })();
     queueMicrotask(() => {
+      if (cached && !player) setPlayer(cached);
+      if (pendingOAuth) setAuthBusy(true);
       void refreshInternal(true);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshInternal]);
 
   const signIn = useCallback(
@@ -202,6 +264,7 @@ export function PlayerProvider({
           if (!result || result.error) {
             const message = "Dev mock sign-in failed. Please try again.";
             setAuthError(message);
+            setAuthBusy(false);
             return { ok: false, error: message };
           }
           await refreshInternal(true);
@@ -211,7 +274,15 @@ export function PlayerProvider({
           const message =
             "Google OAuth is not configured. Add AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET to your environment, or enable AUTH_DEV_BYPASS for local testing.";
           setAuthError(message);
+          setAuthBusy(false);
           return { ok: false, error: message };
+        }
+        if (typeof window !== "undefined") {
+          try {
+            window.sessionStorage.setItem(OAUTH_PENDING_KEY, "1");
+          } catch {
+            // ignore
+          }
         }
         const redirectTo =
           opts?.redirectTo ??
@@ -219,11 +290,17 @@ export function PlayerProvider({
         await nextAuthSignIn("google", { redirectTo });
         return { ok: true };
       } catch (err) {
+        if (typeof window !== "undefined") {
+          try {
+            window.sessionStorage.removeItem(OAUTH_PENDING_KEY);
+          } catch {
+            // ignore
+          }
+        }
         const message = err instanceof Error ? err.message : "Sign in failed.";
         setAuthError(message);
-        return { ok: false, error: message };
-      } finally {
         setAuthBusy(false);
+        return { ok: false, error: message };
       }
     },
     [mockAuth, googleAuthConfigured, refreshInternal]
@@ -235,6 +312,7 @@ export function PlayerProvider({
       await nextAuthSignOut({ redirect: false });
       if (typeof window !== "undefined") {
         window.localStorage.removeItem(GUEST_ID_KEY);
+        writeCachedProfile(null);
       }
       setProfileModal({ open: false, edit: false });
       setMergedNotice(null);
@@ -329,18 +407,14 @@ export function PlayerProvider({
 
   const dismissMergedNotice = useCallback(() => setMergedNotice(null), []);
 
-  // The guest merge endpoint can also be triggered after a full OAuth redirect:
-  // the httpOnly guest cookie survives the redirect, while localStorage marks
-  // that this browser actually had guest progress before signing in.
+  // Safety fallback merge trigger if guest token remains after redirect.
   useEffect(() => {
     if (!ready || !player || player.isGuest) return;
     if (typeof window === "undefined") return;
     if (!window.localStorage.getItem(GUEST_ID_KEY)) return;
     if (mergeAttemptRef.current) return;
-    void tryMergeGuest(player).then((merged) => {
-      if (merged) void refreshInternal(false);
-    });
-  }, [ready, player, tryMergeGuest, refreshInternal]);
+    void tryMergeGuest(player);
+  }, [ready, player, tryMergeGuest]);
 
   const value = useMemo<PlayerContextValue>(
     () => ({

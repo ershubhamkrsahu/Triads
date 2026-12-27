@@ -7,6 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Check, ChevronDown, Swords, Target, Trophy, X } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
 import TriadWordmark from "@/components/TriadWordmark";
+import { MagneticTile } from "@/components/TactileLayer";
 import {
   IconCoin,
   IconQuests,
@@ -215,9 +216,13 @@ export default function MainMenu() {
       setClaimError(null);
       const result = await claimQuest(questId);
       setClaimingId(null);
-      if (!result.ok) setClaimError(result.error ?? "Could not claim quest.");
+      if (result.ok) {
+        playChime("pop");
+      } else {
+        setClaimError(result.error ?? "Could not claim quest.");
+      }
     },
-    [claimQuest]
+    [claimQuest, playChime]
   );
 
   const claimable = useMemo(
@@ -331,16 +336,31 @@ export default function MainMenu() {
             >
               <span className="ai-tray__label">Difficulty</span>
               <div className="ai-tray__chips">
-                {AI_DIFFICULTIES.map((level) => (
-                  <Link
+                {AI_DIFFICULTIES.map((level, index) => (
+                  <motion.div
                     key={level.id}
-                    href={`/play?mode=ai&difficulty=${level.id}`}
-                    className={`ai-chip ai-chip--${level.id}`}
-                    title={level.blurb}
-                    onClick={() => playChime("click")}
+                    initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.92 }}
+                    animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+                    transition={
+                      reduced
+                        ? OPACITY_FADE
+                        : { ...SPRING_TACTILE, delay: index * 0.045 }
+                    }
+                    whileHover={reduced ? undefined : { y: -2, scale: 1.04 }}
+                    whileTap={reduced ? undefined : { y: 1, scale: 0.95 }}
                   >
-                    {level.label}
-                  </Link>
+                    <Link
+                      href={`/play?mode=ai&difficulty=${level.id}`}
+                      className={`ai-chip ai-chip--${level.id}`}
+                      title={level.blurb}
+                      onMouseEnter={() => {
+                        if (!reduced) playChime("tick");
+                      }}
+                      onClick={() => playChime("pop")}
+                    >
+                      {level.label}
+                    </Link>
+                  </motion.div>
                 ))}
               </div>
             </motion.div>
@@ -363,13 +383,15 @@ export default function MainMenu() {
               whileTap={reduced ? undefined : TAP_PRESS}
               transition={SPRING_TACTILE}
             >
-              <Link
-                href={mode.href}
-                className={`dock-tile dock-tile--${mode.tone}`}
-                onClick={() => playChime("click")}
-              >
-                <DockTileFace title={mode.title} sub={mode.sub} icon={<mode.Icon />} />
-              </Link>
+              <MagneticTile>
+                <Link
+                  href={mode.href}
+                  className={`dock-tile dock-tile--${mode.tone}`}
+                  onClick={() => playChime("click")}
+                >
+                  <DockTileFace title={mode.title} sub={mode.sub} icon={<mode.Icon />} />
+                </Link>
+              </MagneticTile>
             </motion.div>
           ))}
 
@@ -380,29 +402,31 @@ export default function MainMenu() {
             whileTap={reduced ? undefined : TAP_PRESS}
             transition={SPRING_TACTILE}
           >
-            <button
-              type="button"
-              className={`dock-tile dock-tile--ai${aiOpen ? " is-open" : ""}`}
-              aria-expanded={aiOpen}
-              aria-controls="ai-difficulty-tray"
-              onClick={() => {
-                playChime("click");
-                setAiOpen((value) => !value);
-              }}
-            >
-              <DockTileFace
-                title="VS AI"
-                sub="Pick difficulty"
-                icon={<ModeAiIcon />}
-                trailing={
-                  <ChevronDown
-                    size={16}
-                    className={`dock-tile__chev${aiOpen ? " is-open" : ""}`}
-                    aria-hidden="true"
-                  />
-                }
-              />
-            </button>
+            <MagneticTile>
+              <button
+                type="button"
+                className={`dock-tile dock-tile--ai${aiOpen ? " is-open" : ""}`}
+                aria-expanded={aiOpen}
+                aria-controls="ai-difficulty-tray"
+                onClick={() => {
+                  playChime(aiOpen ? "click" : "whoosh");
+                  setAiOpen((value) => !value);
+                }}
+              >
+                <DockTileFace
+                  title="VS AI"
+                  sub="Pick difficulty"
+                  icon={<ModeAiIcon />}
+                  trailing={
+                    <ChevronDown
+                      size={16}
+                      className={`dock-tile__chev${aiOpen ? " is-open" : ""}`}
+                      aria-hidden="true"
+                    />
+                  }
+                />
+              </button>
+            </MagneticTile>
           </motion.div>
 
           {MODE_ORDER.slice(1).map((mode) => (
@@ -414,13 +438,15 @@ export default function MainMenu() {
               whileTap={reduced ? undefined : TAP_PRESS}
               transition={SPRING_TACTILE}
             >
-              <Link
-                href={mode.href}
-                className={`dock-tile dock-tile--${mode.tone}`}
-                onClick={() => playChime("click")}
-              >
-                <DockTileFace title={mode.title} sub={mode.sub} icon={<mode.Icon />} />
-              </Link>
+              <MagneticTile>
+                <Link
+                  href={mode.href}
+                  className={`dock-tile dock-tile--${mode.tone}`}
+                  onClick={() => playChime("click")}
+                >
+                  <DockTileFace title={mode.title} sub={mode.sub} icon={<mode.Icon />} />
+                </Link>
+              </MagneticTile>
             </motion.div>
           ))}
         </motion.div>

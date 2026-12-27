@@ -6,6 +6,7 @@ import { Volume2, VolumeX } from "lucide-react";
 import ToyBoard from "./ToyBoard";
 import OnlinePanel from "./OnlinePanel";
 import SiteHeader from "./SiteHeader";
+import { RollingNumber, useTactile } from "./TactileLayer";
 import {
   IconPlusToken,
   IconRedo,
@@ -99,6 +100,7 @@ export default function GameShell({
   const actionAppliedRef = useRef(false);
   const reduced = useReducedMotion();
   const { playChime, setCelebrating, muted, toggleMute } = useAudio();
+  const { triggerBurst, fireHaptic } = useTactile();
   const { player, refresh, updateLocalPlayer, openSignIn } = usePlayer();
   const handleInviteJoined = useCallback(() => setMode("online"), []);
   const online = useOnlineRoom({ onInviteJoined: handleInviteJoined });
@@ -192,6 +194,14 @@ export default function GameShell({
       if (winChimeKeyRef.current !== key) {
         winChimeKeyRef.current = key;
         playChime("win");
+        fireHaptic(24);
+        if (typeof window !== "undefined") {
+          const cx = window.innerWidth * 0.5;
+          const cy = Math.min(window.innerHeight * 0.25, 160);
+          const tone = winner === 1 ? "cobalt" : "coral";
+          triggerBurst(cx - 56, cy, tone, 9);
+          window.setTimeout(() => triggerBurst(cx + 56, cy, "gold", 9), 110);
+        }
       }
     } else if (!winner) {
       winChimeKeyRef.current = "";
@@ -203,6 +213,8 @@ export default function GameShell({
     gameKey,
     wins,
     playChime,
+    fireHaptic,
+    triggerBurst,
   ]);
 
   const prevMoveCountRef = useRef(displayState.moveCount);
@@ -581,23 +593,33 @@ export default function GameShell({
             className="player-pill__pieces"
             aria-label={`${displayName} has ${coins.length} of 3 pieces placed`}
           >
-            {[0, 1, 2].map((i) => (
-              <i
-                key={i}
-                className={`piece-dot${i < coins.length ? " is-filled" : ""}${
-                  effectivePhase === "target" && effectiveSelected === coins[i]
-                    ? " is-selected"
-                    : ""
-                }`}
-              />
-            ))}
+            {[0, 1, 2].map((i) => {
+              const filled = i < coins.length;
+              const isSelected = effectivePhase === "target" && effectiveSelected === coins[i];
+              return (
+                <motion.i
+                  key={i}
+                  className={`piece-dot${filled ? " is-filled" : ""}${isSelected ? " is-selected" : ""}`}
+                  animate={
+                    reduced
+                      ? undefined
+                      : filled
+                        ? { scale: isSelected ? 1.28 : 1 }
+                        : { scale: 0.9 }
+                  }
+                  transition={SPRING_TACTILE}
+                />
+              );
+            })}
           </span>
         </span>
         <span
           className="player-pill__score tnum"
           aria-label={`${scoreValue} ${scoreValue === 1 ? "win" : "wins"}`}
         >
-          <span className="player-pill__score-num">{scoreValue}</span>
+          <span className="player-pill__score-num">
+            <RollingNumber value={scoreValue} />
+          </span>
           <span className="player-pill__score-unit">{scoreValue === 1 ? "win" : "wins"}</span>
         </span>
       </div>
@@ -606,7 +628,11 @@ export default function GameShell({
 
   return (
     <main className="app-shell">
-      <SiteHeader />
+      <SiteHeader
+        onLeavePlay={() => {
+          if (mode === "online" && online.snapshot) void online.leave();
+        }}
+      />
 
       <section className="playfield" aria-label="Game board">
         <div className="stage">

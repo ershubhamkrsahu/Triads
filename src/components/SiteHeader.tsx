@@ -1,11 +1,14 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  ArrowLeft,
   ChevronDown,
+  Lock,
   LogOut,
   Pencil,
   UserRound,
@@ -15,16 +18,16 @@ import {
 import MusicPill from "./MusicPill";
 import AtmospherePill from "./AtmospherePill";
 import TriadAvatar from "./TriadAvatar";
+import { RollingNumber } from "./TactileLayer";
 import { IconCoin, TriadCrestIcon } from "./icons/TriadIcons";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useAudio } from "@/providers/AudioProvider";
 import { EASE_OUT_EXPO, OPACITY_FADE, panelReveal, SPRING_TACTILE } from "@/lib/motion";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Menu", key: "menu" },
-  { href: "/play", label: "Play", key: "play" },
-  { href: "/rules", label: "Rules", key: "rules" },
-  { href: "/leaderboard", label: "Leaderboard", key: "leaderboard" },
+  { href: "/", label: "Menu", key: "menu", locked: false },
+  { href: "/rules", label: "Rules", key: "rules", locked: false },
+  { href: "/leaderboard", label: "Leaderboard", key: "leaderboard", locked: true },
 ] as const;
 
 type ActiveKey = (typeof NAV_ITEMS)[number]["key"] | null;
@@ -40,12 +43,33 @@ function GoogleGlyph() {
   );
 }
 
-function Brand() {
+function Brand({ onNavigateHome }: { onNavigateHome?: () => void }) {
+  const { playChime } = useAudio();
+  const reduced = useReducedMotion();
   return (
-    <Link className="brand site-brand" href="/" aria-label="Triad home">
-      <span className="brand__glyph" aria-hidden="true">
+    <Link
+      className="brand site-brand"
+      href="/"
+      aria-label="Triad home"
+      onClick={(event) => {
+        if (onNavigateHome) {
+          event.preventDefault();
+          onNavigateHome();
+        }
+      }}
+      onMouseEnter={() => {
+        if (!reduced) playChime("tick");
+      }}
+    >
+      <motion.span
+        className="brand__glyph"
+        aria-hidden="true"
+        whileHover={reduced ? undefined : { rotate: -10, scale: 1.09 }}
+        whileTap={reduced ? undefined : { rotate: 4, scale: 0.94 }}
+        transition={SPRING_TACTILE}
+      >
         <TriadCrestIcon />
-      </span>
+      </motion.span>
       <span className="brand__name">Triad</span>
     </Link>
   );
@@ -99,7 +123,7 @@ function AccountCluster() {
             aria-label={`${player.coins.toLocaleString("en-US")} coins`}
           >
             <IconCoin size={13} />
-            {player.coins.toLocaleString("en-US")}
+            <RollingNumber value={player.coins.toLocaleString("en-US")} />
           </span>
           <ChevronDown size={14} className="account-pill__chev" aria-hidden="true" />
         </motion.button>
@@ -199,6 +223,7 @@ function AccountCluster() {
         type="button"
         className="google-signin"
         aria-label="Sign in with Google"
+        disabled={authBusy}
         onClick={() => {
           audio.playChime("click");
           openSignIn("header");
@@ -208,16 +233,56 @@ function AccountCluster() {
         transition={SPRING_TACTILE}
       >
         <GoogleGlyph />
-        <span className="google-signin__label">Sign in</span>
+        <span className="google-signin__label">{authBusy ? "Signing in…" : "Sign in"}</span>
       </motion.button>
     </div>
   );
 }
 
-export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: number }) {
+export default function SiteHeader({
+  entranceDelay = 0,
+  onLeavePlay,
+}: {
+  entranceDelay?: number;
+  onLeavePlay?: () => void;
+}) {
   const pathname = usePathname();
-  const { toggleMute } = useAudio();
+  const router = useRouter();
+  const { toggleMute, playChime } = useAudio();
   const reduced = useReducedMotion();
+  const isPlaying = Boolean(pathname?.startsWith("/play"));
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const mounted = useSyncExternalStore(
+    () => () => undefined,
+    () => true,
+    () => false
+  );
+  const reveal = panelReveal(reduced);
+
+  const requestExit = useCallback(() => {
+    playChime("whoosh");
+    setConfirmExitOpen(true);
+  }, [playChime]);
+
+  const confirmExit = useCallback(() => {
+    playChime("pop");
+    setConfirmExitOpen(false);
+    onLeavePlay?.();
+    router.push("/");
+  }, [onLeavePlay, playChime, router]);
+
+  useEffect(() => {
+    if (!confirmExitOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setConfirmExitOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmExitOpen]);
+
   const derivedActive: ActiveKey =
     pathname === "/"
       ? "menu"
@@ -225,9 +290,7 @@ export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: numb
         ? "rules"
         : pathname === "/leaderboard"
           ? "leaderboard"
-          : pathname?.startsWith("/play")
-            ? "play"
-            : null;
+          : null;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -243,52 +306,146 @@ export default function SiteHeader({ entranceDelay = 0 }: { entranceDelay?: numb
   }, [toggleMute]);
 
   return (
-    <motion.header
-      className="site-header"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={
-        reduced ? OPACITY_FADE : { duration: 0.45, ease: EASE_OUT_EXPO, delay: entranceDelay }
-      }
-    >
-      <div className="site-header__inner">
-        <Brand />
+    <>
+      <motion.header
+        className="site-header"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={
+          reduced ? OPACITY_FADE : { duration: 0.45, ease: EASE_OUT_EXPO, delay: entranceDelay }
+        }
+      >
+        <div className="site-header__inner">
+          <Brand onNavigateHome={isPlaying ? requestExit : undefined} />
 
-        <nav className="topnav site-nav" aria-label="Primary">
-          {NAV_ITEMS.map((item, index) => {
-            const isActive = derivedActive === item.key;
-            return (
-              <Fragment key={item.key}>
-                {index > 0 && (
-                  <span className="toggle-slash" aria-hidden="true">
-                    /
-                  </span>
-                )}
-                <Link
-                  href={item.href}
-                  className={isActive ? "is-active" : ""}
-                  aria-current={isActive ? "page" : undefined}
-                >
-                  {isActive && (
-                    <motion.span
-                      className="nav-pill"
-                      layoutId="active-nav-pill"
-                      transition={reduced ? { duration: 0 } : SPRING_TACTILE}
-                    />
-                  )}
-                  <span className="nav-link__label">{item.label}</span>
-                </Link>
-              </Fragment>
-            );
-          })}
-        </nav>
+          {isPlaying ? (
+            <nav className="topnav site-nav site-nav--play" aria-label="Match navigation">
+              <motion.button
+                type="button"
+                className="play-back-btn"
+                onClick={requestExit}
+                whileHover={reduced ? undefined : { y: -1 }}
+                whileTap={reduced ? undefined : { y: 1, scale: 0.96 }}
+                transition={SPRING_TACTILE}
+              >
+                <ArrowLeft size={14} className="play-back-btn__icon" aria-hidden="true" />
+                <span>Main Menu</span>
+              </motion.button>
+            </nav>
+          ) : (
+            <nav className="topnav site-nav" aria-label="Primary">
+              {NAV_ITEMS.map((item, index) => {
+                const isActive = derivedActive === item.key;
+                return (
+                  <Fragment key={item.key}>
+                    {index > 0 && (
+                      <span className="toggle-slash" aria-hidden="true">
+                        /
+                      </span>
+                    )}
+                    <Link
+                      href={item.href}
+                      className={`${isActive ? "is-active" : ""}${item.locked ? " is-locked" : ""}`.trim()}
+                      aria-current={isActive ? "page" : undefined}
+                      title={item.locked ? "Leaderboard — Coming soon" : undefined}
+                      onMouseEnter={() => {
+                        if (!reduced && !isActive) playChime("tick");
+                      }}
+                    >
+                      {isActive && (
+                        <motion.span
+                          className="nav-pill"
+                          layoutId="active-nav-pill"
+                          transition={reduced ? { duration: 0 } : SPRING_TACTILE}
+                        />
+                      )}
+                      <span className="nav-link__label">
+                        {item.label}
+                        {item.locked && (
+                          <Lock size={11} className="nav-lock-badge" aria-label="Coming soon" />
+                        )}
+                      </span>
+                    </Link>
+                  </Fragment>
+                );
+              })}
+            </nav>
+          )}
 
-        <div className="topbar__actions site-actions">
-          <AtmospherePill />
-          <MusicPill />
-          <AccountCluster />
+          <div className="topbar__actions site-actions">
+            <AtmospherePill />
+            <MusicPill />
+            <AccountCluster />
+          </div>
         </div>
-      </div>
-    </motion.header>
+      </motion.header>
+
+      {mounted &&
+        createPortal(
+          <AnimatePresence>
+            {confirmExitOpen && (
+              <motion.div
+                className="modal-backdrop exit-confirm-backdrop"
+                onClick={() => setConfirmExitOpen(false)}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={reduced ? OPACITY_FADE : { duration: 0.16, ease: "easeOut" }}
+              >
+                <motion.div
+                  className="modal exit-confirm-modal"
+                  role="alertdialog"
+                  aria-modal="true"
+                  aria-labelledby="leave-match-title"
+                  aria-describedby="leave-match-desc"
+                  onClick={(event) => event.stopPropagation()}
+                  initial={reveal.initial}
+                  animate={reveal.animate}
+                  exit={reveal.exit}
+                  transition={reveal.transition}
+                >
+                  <div className="modal__head">
+                    <div>
+                      <span className="eyebrow">In Match</span>
+                      <h2 id="leave-match-title">Back to Main Menu?</h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="modal-close"
+                      onClick={() => setConfirmExitOpen(false)}
+                      aria-label="Stay in match"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <p id="leave-match-desc" className="exit-confirm-modal__copy">
+                    Your current board progress in this match won&apos;t be saved.
+                  </p>
+                  <div className="exit-confirm-modal__actions">
+                    <button
+                      type="button"
+                      className="exit-btn exit-btn--stay"
+                      onClick={() => {
+                        playChime("click");
+                        setConfirmExitOpen(false);
+                      }}
+                    >
+                      Keep Playing
+                    </button>
+                    <button
+                      type="button"
+                      className="exit-btn exit-btn--leave"
+                      onClick={confirmExit}
+                    >
+                      Leave Match
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+    </>
   );
 }

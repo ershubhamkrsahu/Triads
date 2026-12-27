@@ -15,22 +15,38 @@ import {
   pickRandomAtmosphere,
   pickRandomSeason,
   pickRandomTime,
+  UI_THEMES,
   type ResolvedAtmosphere,
   type Season,
   type SeasonSelection,
   type TimeOfDay,
   type TimeSelection,
+  type UiTheme,
 } from "@/lib/atmosphere";
+
+const THEME_STORAGE_KEY = "triad-website-theme-v1";
+
+function loadStoredUiTheme(): UiTheme {
+  if (typeof window === "undefined") return "porcelain";
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return UI_THEMES.includes(raw as UiTheme) ? (raw as UiTheme) : "porcelain";
+  } catch {
+    return "porcelain";
+  }
+}
 
 interface AtmosphereContextValue {
   timeSelection: TimeSelection;
   seasonSelection: SeasonSelection;
   timeOfDay: TimeOfDay;
   season: Season;
+  uiTheme: UiTheme;
   ready: boolean;
   menuLaunchSeq: number;
   setTimeSelection: (next: TimeSelection) => void;
   setSeasonSelection: (next: SeasonSelection) => void;
+  setUiTheme: (next: UiTheme) => void;
   reroll: () => void;
 }
 
@@ -42,6 +58,7 @@ export function AtmosphereProvider({ children }: { children: ReactNode }) {
   const [seasonSelection, setSeasonSelectionState] = useState<SeasonSelection>("random");
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>("day");
   const [season, setSeason] = useState<Season>("spring");
+  const [uiTheme, setUiThemeState] = useState<UiTheme>("porcelain");
   const [ready, setReady] = useState(false);
   const [menuLaunchSeq, setMenuLaunchSeq] = useState(0);
   const initializedRef = useRef(false);
@@ -55,6 +72,11 @@ export function AtmosphereProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.season = season;
   }, [timeOfDay, season]);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.dataset.uiTheme = uiTheme;
+  }, [uiTheme]);
+
   // Always roll a fresh random Day/Night cycle & Season on initial load and
   // every time the player lands on Main Menu (zero persistence).
   useEffect(() => {
@@ -66,6 +88,9 @@ export function AtmosphereProvider({ children }: { children: ReactNode }) {
       const rolled = pickRandomAtmosphere(
         initializedRef.current ? currentRef.current : undefined
       );
+      if (!initializedRef.current) {
+        setUiThemeState(loadStoredUiTheme());
+      }
       initializedRef.current = true;
       setTimeSelectionState("random");
       setSeasonSelectionState("random");
@@ -103,6 +128,15 @@ export function AtmosphereProvider({ children }: { children: ReactNode }) {
     setSeason(next === "random" ? pickRandomSeason() : next);
   }, []);
 
+  const setUiTheme = useCallback((next: UiTheme) => {
+    setUiThemeState(next);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const reroll = useCallback(() => {
     setTimeSelectionState("random");
     setSeasonSelectionState("random");
@@ -117,10 +151,12 @@ export function AtmosphereProvider({ children }: { children: ReactNode }) {
       seasonSelection,
       timeOfDay,
       season,
+      uiTheme,
       ready,
       menuLaunchSeq,
       setTimeSelection,
       setSeasonSelection,
+      setUiTheme,
       reroll,
     }),
     [
@@ -128,10 +164,12 @@ export function AtmosphereProvider({ children }: { children: ReactNode }) {
       seasonSelection,
       timeOfDay,
       season,
+      uiTheme,
       ready,
       menuLaunchSeq,
       setTimeSelection,
       setSeasonSelection,
+      setUiTheme,
       reroll,
     ]
   );
@@ -144,10 +182,12 @@ const FALLBACK: AtmosphereContextValue = {
   seasonSelection: "random",
   timeOfDay: "day",
   season: "spring",
+  uiTheme: "porcelain",
   ready: false,
   menuLaunchSeq: 0,
   setTimeSelection: () => undefined,
   setSeasonSelection: () => undefined,
+  setUiTheme: () => undefined,
   reroll: () => undefined,
 };
 

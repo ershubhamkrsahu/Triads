@@ -93,8 +93,8 @@ function SvgToken({
 }) {
   return (
     <g transform={`translate(${cx}, ${cy})`}>
-      <circle cx="0" cy="3" r="17.5" fill="rgba(63,43,34,0.22)" />
-      <circle cx="0" cy="1.5" r="17" fill="#D8B36A" />
+      <circle cx="0" cy="1.8" r="17.2" fill="rgba(63,43,34,0.2)" />
+      <circle cx="0" cy="0.8" r="16.8" fill="#D8B36A" />
       <circle
         cx="0"
         cy="0"
@@ -147,22 +147,22 @@ export function PlaceDiagram() {
         transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
       />
 
-      {/* Animated third placement + counter-drop */}
+      {/* Animated third placement + counter-drop anchored at cell center (0,0) */}
       {[
         { cx: c8x, cy: c8y, player: "x" as const, delay: 0.2 },
         { cx: c2x, cy: c2y, player: "o" as const, delay: 1.1 },
       ].map(({ cx, cy, player, delay }) => (
-        <g key={`${cx}-${cy}`}>
+        <g key={`${cx}-${cy}`} transform={`translate(${cx}, ${cy})`}>
           {!reduced && (
             <motion.circle
-              cx={cx}
-              cy={cy}
-              r="18"
+              cx={0}
+              cy={0}
+              r={13}
               stroke={player === "x" ? "#2874F0" : "#F05D74"}
               strokeWidth="2.2"
               fill="none"
-              initial={{ opacity: 0, scale: 0.7 }}
-              animate={{ opacity: [0, 0.75, 0], scale: [0.7, 1.38, 1.5] }}
+              initial={{ opacity: 0, r: 13 }}
+              animate={{ opacity: [0, 0.78, 0], r: [13, 25, 27] }}
               transition={{
                 duration: 0.9,
                 delay: delay + 0.18,
@@ -170,7 +170,6 @@ export function PlaceDiagram() {
                 repeatDelay: 2.5,
                 ease: "easeOut",
               }}
-              style={{ transformOrigin: `${cx}px ${cy}px` }}
             />
           )}
           <motion.g
@@ -191,9 +190,9 @@ export function PlaceDiagram() {
               repeat: Infinity,
               ease: [0.23, 1, 0.32, 1],
             }}
-            style={{ transformOrigin: `${cx}px ${cy}px` }}
+            style={{ transformBox: "fill-box", transformOrigin: "center" }}
           >
-            <SvgToken cx={cx} cy={cy} player={player} />
+            <SvgToken cx={0} cy={0} player={player} />
           </motion.g>
         </g>
       ))}
@@ -235,7 +234,7 @@ export function HopDiagram() {
 
       {/* Curved hop arc guide */}
       <path
-        d={`M ${sx} ${sy} Q ${sx - 24} ${(sy + ty) / 2} ${tx} ${ty}`}
+        d={`M ${sx} ${sy} Q ${sx - 26} ${(sy + ty) / 2} ${tx} ${ty}`}
         stroke="#6B9E78"
         strokeWidth="2.2"
         strokeDasharray="3 5"
@@ -243,47 +242,55 @@ export function HopDiagram() {
         opacity="0.6"
       />
 
-      {/* Arrival ripple */}
+      {/* Arrival ripple centered strictly on destination cell (tx, ty) via SVG r */}
       {!reduced && (
-        <motion.circle
-          cx={tx}
-          cy={ty}
-          r="19"
-          stroke="#6B9E78"
-          strokeWidth="2.5"
-          fill="none"
-          animate={{ opacity: [0, 0.85, 0], scale: [0.65, 1.38, 1.5] }}
-          transition={{ duration: 3.4, times: [0.42, 0.56, 0.8], repeat: Infinity, ease: "easeOut" }}
-          style={{ transformOrigin: `${tx}px ${ty}px` }}
-        />
+        <g transform={`translate(${tx}, ${ty})`}>
+          <motion.circle
+            cx={0}
+            cy={0}
+            r={19}
+            stroke="#6B9E78"
+            strokeWidth="2.5"
+            fill="none"
+            animate={{ opacity: [0, 0, 0.88, 0], r: [19, 19, 26, 30] }}
+            transition={{
+              duration: 3.4,
+              times: [0, 0.46, 0.64, 0.88],
+              repeat: Infinity,
+              ease: "easeOut",
+            }}
+          />
+        </g>
       )}
 
-      {/* Hopping X token */}
-      <motion.g
-        animate={
-          reduced
-            ? { x: 0, y: ty - sy }
-            : {
-                x: [0, -16, 0, 0],
-                y: [0, (ty - sy) * 0.48 - 10, ty - sy, ty - sy],
-                scale: [1, 1.12, 1, 1],
-              }
-        }
-        transition={{
-          duration: 3.4,
-          times: [0.1, 0.3, 0.5, 1],
-          repeat: Infinity,
-          ease: [0.23, 1, 0.32, 1],
-        }}
-        style={{ transformOrigin: `${sx}px ${sy}px` }}
-      >
-        <SvgToken cx={sx} cy={sy} player="x" />
-      </motion.g>
+      {/* Hopping X token anchored at (sx, sy) with clean curved arc */}
+      <g transform={`translate(${sx}, ${sy})`}>
+        <motion.g
+          animate={
+            reduced
+              ? { x: 0, y: ty - sy }
+              : {
+                  x: [0, 0, -14, 0, 0],
+                  y: [0, 0, (ty - sy) * 0.5, ty - sy, ty - sy],
+                  scale: [1, 1, 1.12, 1, 1],
+                }
+          }
+          transition={{
+            duration: 3.4,
+            times: [0, 0.1, 0.3, 0.5, 1],
+            repeat: Infinity,
+            ease: [0.23, 1, 0.32, 1],
+          }}
+          style={{ transformBox: "fill-box", transformOrigin: "center" }}
+        >
+          <SvgToken cx={0} cy={0} player="x" />
+        </motion.g>
+      </g>
     </CeramicBoardShell>
   );
 }
 
-/** 3. Align 3: Winning row lights up in warm gold with celebratory burst. */
+/** 3. Align 3: Winning row lights up in warm gold and pieces pop up cleanly in place. */
 export function WinDiagram() {
   const reduced = useReducedMotion();
   const [c0x, c0y] = cellCenter(0);
@@ -307,34 +314,47 @@ export function WinDiagram() {
         strokeWidth="8"
         strokeLinecap="round"
         opacity={0.75}
-        animate={reduced ? undefined : { opacity: [0.25, 0.85, 0.25] }}
+        animate={reduced ? undefined : { opacity: [0.28, 0.88, 0.28] }}
         transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
       />
 
       {[
         [c0x, c0y, 0],
-        [c4x, c4y, 0.14],
-        [c8x, c8y, 0.28],
+        [c4x, c4y, 0.16],
+        [c8x, c8y, 0.32],
       ].map(([cx, cy, delay]) => (
-        <motion.g
-          key={`${cx}-${cy}`}
-          animate={reduced ? undefined : { scale: [1, 1.09, 1] }}
-          transition={{ duration: 2.2, delay, repeat: Infinity, ease: "easeInOut" }}
-          style={{ transformOrigin: `${cx}px ${cy}px` }}
-        >
-          {!reduced && (
-            <circle
-              cx={cx}
-              cy={cy}
-              r="22"
-              stroke="#E2A43B"
-              strokeWidth="2"
-              fill="none"
-              opacity="0.55"
-            />
-          )}
-          <SvgToken cx={cx} cy={cy} player="x" />
-        </motion.g>
+        <g key={`${cx}-${cy}`} transform={`translate(${cx}, ${cy})`}>
+          <motion.g
+            animate={
+              reduced
+                ? undefined
+                : {
+                    y: [0, -9, 0, 0],
+                  }
+            }
+            transition={{
+              duration: 2.2,
+              delay,
+              times: [0, 0.28, 0.56, 1],
+              repeat: Infinity,
+              ease: [0.23, 1, 0.32, 1],
+            }}
+          >
+            {!reduced && (
+              <motion.circle
+                cx={0}
+                cy={0}
+                r={20}
+                stroke="#E2A43B"
+                strokeWidth="2.2"
+                fill="none"
+                animate={{ opacity: [0.22, 0.88, 0.22], r: [20, 25, 20] }}
+                transition={{ duration: 2.2, delay, repeat: Infinity, ease: "easeInOut" }}
+              />
+            )}
+            <SvgToken cx={0} cy={0} player="x" />
+          </motion.g>
+        </g>
       ))}
     </CeramicBoardShell>
   );

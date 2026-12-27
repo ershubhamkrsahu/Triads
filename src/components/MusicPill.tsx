@@ -9,8 +9,7 @@ import {
   Pause,
   Play,
   SkipForward,
-  SlidersHorizontal,
-  Volume1,
+  Sparkles,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -19,21 +18,33 @@ import { useAudio } from "@/providers/AudioProvider";
 import { panelReveal, SPRING_TACTILE } from "@/lib/motion";
 
 function Slider({
+  icon,
   label,
   value,
   onChange,
   disabled,
+  onDetent,
 }: {
+  icon: React.ReactNode;
   label: string;
   value: number;
   onChange: (value: number) => void;
   disabled?: boolean;
+  onDetent?: () => void;
 }) {
   const percent = Math.round(value * 100);
+  const [dragging, setDragging] = useState(false);
+  const lastBucketRef = useRef(Math.floor(percent / 10));
+
   return (
-    <label className="music-slider">
+    <label className={`music-slider${disabled ? " is-disabled" : ""}${dragging ? " is-dragging" : ""}`}>
       <span className="music-slider__head">
-        <span>{label}</span>
+        <span className="music-slider__label">
+          <span className="music-slider__badge-icon" aria-hidden="true">
+            {icon}
+          </span>
+          <span>{label}</span>
+        </span>
         <span className="music-slider__value tnum">{percent}%</span>
       </span>
       <input
@@ -46,7 +57,19 @@ function Slider({
         aria-label={label}
         className="site-range"
         style={{ ["--range-progress" as string]: `${percent}%` }}
-        onChange={(event) => onChange(Number(event.target.value) / 100)}
+        onPointerDown={() => setDragging(true)}
+        onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
+        onBlur={() => setDragging(false)}
+        onChange={(event) => {
+          const nextPct = Number(event.target.value);
+          onChange(nextPct / 100);
+          const bucket = Math.floor(nextPct / 10);
+          if (bucket !== lastBucketRef.current) {
+            lastBucketRef.current = bucket;
+            onDetent?.();
+          }
+        }}
       />
     </label>
   );
@@ -92,15 +115,6 @@ export default function MusicPill() {
     };
   }, [open]);
 
-  const volumeIcon =
-    muted || musicVolume === 0 ? (
-      <VolumeX size={15} aria-hidden="true" />
-    ) : musicVolume < 0.5 ? (
-      <Volume1 size={15} aria-hidden="true" />
-    ) : (
-      <Volume2 size={15} aria-hidden="true" />
-    );
-
   const hover = reduced ? undefined : { y: -1 };
   const tap = reduced ? undefined : { y: 1, scale: 0.96 };
 
@@ -114,7 +128,7 @@ export default function MusicPill() {
         aria-haspopup="dialog"
         title={`${track.label} (Click for audio)`}
         onClick={() => {
-          playChime("click");
+          playChime(open ? "click" : "whoosh");
           setOpen((value) => !value);
         }}
         whileHover={hover}
@@ -141,11 +155,11 @@ export default function MusicPill() {
             transition={reveal.transition}
           >
             <div className="music-popover__head">
-              <div>
-                <span className="eyebrow">Garden soundtrack</span>
+              <div className="music-popover__title">
+                <span className="eyebrow">Soundtrack</span>
                 <strong className="music-popover__now">{track.label}</strong>
               </div>
-              <div className="music-popover__transport">
+              <div className="music-popover__transport" role="group" aria-label="Playback controls">
                 <button
                   type="button"
                   className="music-transport-btn"
@@ -156,11 +170,22 @@ export default function MusicPill() {
                     togglePlay();
                   }}
                 >
-                  {playing ? (
-                    <Pause size={14} fill="currentColor" />
-                  ) : (
-                    <Play size={14} fill="currentColor" />
-                  )}
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={playing ? "pause" : "play"}
+                      className="inline-flex"
+                      initial={reduced ? { opacity: 0 } : { scale: 0.7, opacity: 0 }}
+                      animate={reduced ? { opacity: 1 } : { scale: 1, opacity: 1 }}
+                      exit={reduced ? { opacity: 0 } : { scale: 0.7, opacity: 0 }}
+                      transition={{ duration: 0.12 }}
+                    >
+                      {playing ? (
+                        <Pause size={13} fill="currentColor" />
+                      ) : (
+                        <Play size={13} fill="currentColor" />
+                      )}
+                    </motion.span>
+                  </AnimatePresence>
                 </button>
                 <button
                   type="button"
@@ -172,13 +197,13 @@ export default function MusicPill() {
                     nextTrack();
                   }}
                 >
-                  <SkipForward size={14} fill="currentColor" />
+                  <SkipForward size={13} fill="currentColor" />
                 </button>
                 <button
                   type="button"
                   className={`music-transport-btn${muted ? " is-muted" : ""}`}
                   aria-label={muted ? "Unmute sound" : "Mute sound"}
-                  title="Mute / Unmute (M)"
+                  title={muted ? "Unmute (M)" : "Mute (M)"}
                   onClick={() => toggleMute()}
                 >
                   {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
@@ -210,7 +235,7 @@ export default function MusicPill() {
                     <span className="music-track-row__text">
                       <strong>{item.label}</strong>
                       <small>
-                        {item.mood === "joyful" ? "Upbeat cycle" : "Calm"} · {item.bpm} BPM
+                        {item.mood === "joyful" ? "Upbeat" : "Calm"} · {item.bpm} BPM
                       </small>
                     </span>
                     {active && <span className="music-track-row__badge">Now</span>}
@@ -220,12 +245,22 @@ export default function MusicPill() {
             </div>
 
             <div className="music-popover__sliders">
-              <div className="music-slider-icon" aria-hidden="true">
-                {volumeIcon}
-              </div>
               <div className="music-sliders">
-                <Slider label="Music Volume" value={musicVolume} onChange={setMusicVolume} />
-                <Slider label="SFX Volume" value={sfxVolume} onChange={setSfxVolume} />
+                <Slider
+                  icon={<Music2 size={12} />}
+                  label="Music"
+                  value={musicVolume}
+                  disabled={muted}
+                  onChange={setMusicVolume}
+                />
+                <Slider
+                  icon={<Sparkles size={12} />}
+                  label="SFX"
+                  value={sfxVolume}
+                  disabled={muted}
+                  onChange={setSfxVolume}
+                  onDetent={() => playChime("tick")}
+                />
               </div>
             </div>
 
@@ -240,14 +275,14 @@ export default function MusicPill() {
                 }}
               >
                 {locked ? (
-                  <Lock size={14} aria-hidden="true" />
+                  <Lock size={13} aria-hidden="true" />
                 ) : (
-                  <LockOpen size={14} aria-hidden="true" />
+                  <LockOpen size={13} aria-hidden="true" />
                 )}
-                {locked ? "Favorite locked" : "Lock favorite track"}
+                <span>{locked ? "Favorite pinned" : "Pin favorite"}</span>
               </button>
               <span className="music-popover__hint">
-                <SlidersHorizontal size={13} aria-hidden="true" /> <kbd>M</kbd> mute
+                <kbd>M</kbd> {muted ? "unmute" : "mute"}
               </span>
             </div>
           </motion.div>

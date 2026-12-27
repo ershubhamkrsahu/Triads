@@ -11,9 +11,9 @@ export type Difficulty = "seedling" | "gardener" | "master";
  *  - Master: deep alpha-beta search (depth 6, transposition table)
  */
 export const AI_DIFFICULTIES: Array<{ id: Difficulty; label: string; blurb: string }> = [
-  { id: "seedling", label: "Seedling", blurb: "Gentle mistakes, great for learning to hop." },
-  { id: "gardener", label: "Gardener", blurb: "Solid tactics and quick traps." },
-  { id: "master", label: "Master", blurb: "Deep search that punishes every slip." },
+  { id: "seedling", label: "Seedling", blurb: "Playful & forgiving — misses traps and sneaky blocks." },
+  { id: "gardener", label: "Gardener", blurb: "Solid tactics that block threats cleanly." },
+  { id: "master", label: "Master", blurb: "Deep search that sets forks and punishes every slip." },
 ];
 
 export interface Move {
@@ -263,6 +263,13 @@ function applyMoveToBoard(board: Board, move: Move, player: Player): Board {
   return next;
 }
 
+function hasImmediateWin(board: Board, player: Player): boolean {
+  for (const move of legalMoves(board, player)) {
+    if (findWin(applyMoveToBoard(board, move, player), player)) return true;
+  }
+  return false;
+}
+
 export function chooseAIMove(
   board: Board,
   player: Player,
@@ -271,25 +278,51 @@ export function chooseAIMove(
 ): Move | null {
   const moves = legalMoves(board, player);
   if (moves.length === 0) return null;
+  const foe = opponent(player);
 
+  // Any difficulty takes a direct win right in front of it on placement,
+  // while Seedling occasionally overlooks a hopping win-in-1 if not obvious.
+  const directWins = moves.filter((m) => findWin(applyMoveToBoard(board, m, player), player));
+  if (directWins.length > 0) {
+    if (difficulty !== "seedling" || directWins[0].from === null || Math.random() < 0.72) {
+      return directWins[0];
+    }
+  }
+
+  // Tier 1: Seedling — shallow greedy look with frequent defensive blind spots
+  if (difficulty === "seedling") {
+    const noticeBlock = Math.random() < 0.45;
+    const scored = moves.map((m) => {
+      const next = applyMoveToBoard(board, m, player);
+      const nextKey = positionKey(next, foe);
+      let s = evaluate(next, player) * 0.4 + (Math.random() - 0.5) * 14;
+      if (noticeBlock && hasImmediateWin(next, foe)) s -= 26;
+      if (recentKeys.has(nextKey)) s -= 120;
+      return { m, s };
+    });
+    scored.sort((a, b) => b.s - a.s);
+    const pool = scored.slice(0, Math.min(3, scored.length));
+    return pool[Math.floor(Math.random() * pool.length * 0.65)].m;
+  }
+
+  // Deeper negamax engine for Gardener (depth 3, slight inaccuracy) & Master (depth 8, full TT)
   const strong = difficulty === "master";
-  const maxDepth = difficulty === "master" ? 6 : difficulty === "gardener" ? 4 : 2;
-  const nodeBudget = strong ? 50000 : difficulty === "gardener" ? 18000 : 5000;
+  const maxDepth = strong ? 8 : 3;
+  const nodeBudget = strong ? 90000 : 12000;
   let nodes = 0;
-  const tt = new Map<string, number>();
+  const tt = new Map<string, { score: number; depth: number; flag: "exact" | "lower" | "upper" }>();
   const path = new Set<string>(recentKeys);
 
   const scoreMove = (b: Board, m: Move): number => {
     const next = applyMoveToBoard(b, m, player);
-    return evaluate(next, player) - evaluate(b, player);
+    let s = evaluate(next, player) - evaluate(b, player);
+    if (strong && findWin(next, player)) s += 500;
+    return s;
   };
   const ordered = [...moves].sort((a, b) => scoreMove(board, b) - scoreMove(board, a));
 
-  for (const m of ordered) {
-    if (findWin(applyMoveToBoard(board, m, player), player)) return m;
-  }
-
   let best = ordered[0];
+  let rankedTop: Array<{ m: Move; val: number }> = ordered.map((m) => ({ m, val: 0 }));
 
   const negamax = (
     b: Board,
@@ -305,13 +338,32 @@ export function chooseAIMove(
 
     const key = positionKey(b, toMove);
     if (path.has(key)) return 0;
-    if (depth === 0) return evaluate(b, toMove);
+    if (depth === 0) {
+      let base = evaluate(b, toMove);
+      if (strong) {
+        if (hasImmediateWin(b, toMove)) base += 32;
+        else if (hasImmediateWin(b, opponent(toMove))) base -= 24;
+      }
+      return base;
+    }
 
-    const cached = tt.get(key);
-    if (cached !== undefined && strong) return cached;
+    const alphaOrig = alpha;
+    const hit = tt.get(key);
+    if (hit && hit.depth >= depth) {
+      if (hit.flag === "exact") return hit.score;
+      if (hit.flag === "lower") alpha = Math.max(alpha, hit.score);
+      else if (hit.flag === "upper") beta = Math.min(beta, hit.score);
+      if (alpha >= beta) return hit.score;
+    }
 
     const options = legalMoves(b, toMove);
     if (options.length === 0) return 0;
+
+    // Immediate win cutoff saves huge tree branching for deeper Master lookahead
+    for (const m of options) {
+      const quick = applyMoveToBoard(b, m, toMove);
+      if (findWin(quick, toMove)) return 100000 - (ply + 1);
+    }
 
     const scored = options.map((m) => {
       const next = applyMoveToBoard(b, m, toMove);
@@ -334,7 +386,12 @@ export function chooseAIMove(
       if (alpha >= beta || nodes > nodeBudget) break;
     }
     path.delete(key);
-    if (strong && nodes <= nodeBudget) tt.set(key, bestScore);
+
+    if (nodes <= nodeBudget) {
+      const flag: "exact" | "lower" | "upper" =
+        bestScore <= alphaOrig ? "upper" : bestScore >= beta ? "lower" : "exact";
+      tt.set(key, { score: bestScore, depth, flag });
+    }
     return bestScore;
   };
 
@@ -343,12 +400,14 @@ export function chooseAIMove(
     let alpha = -Infinity;
     let localBest = ordered[0];
     let localBestScore = -Infinity;
+    const roundScores: Array<{ m: Move; val: number }> = [];
     for (const m of ordered) {
       const next = applyMoveToBoard(board, m, player);
-      const nextKey = positionKey(next, opponent(player));
+      const nextKey = positionKey(next, foe);
       const val = path.has(nextKey)
         ? -5
-        : -negamax(next, opponent(player), depth - 1, -Infinity, -alpha, 1);
+        : -negamax(next, foe, depth - 1, -Infinity, -alpha, 1);
+      roundScores.push({ m, val });
       if (val > localBestScore) {
         localBestScore = val;
         localBest = m;
@@ -356,7 +415,20 @@ export function chooseAIMove(
       if (val > alpha) alpha = val;
       if (nodes > nodeBudget) break;
     }
-    best = localBest;
+    if (nodes <= nodeBudget || depth === 1) {
+      best = localBest;
+      roundScores.sort((a, b) => b.val - a.val);
+      rankedTop = roundScores;
+    }
+  }
+
+  // Gardener plays solidly and blocks mates, but slightly softens close non-tactical choices
+  if (!strong && rankedTop.length >= 2) {
+    const top = rankedTop[0];
+    const second = rankedTop[1];
+    if (top.val < 50000 && second.val > -50000 && top.val - second.val <= 2.4 && Math.random() < 0.22) {
+      return second.m;
+    }
   }
 
   return best;

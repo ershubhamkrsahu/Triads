@@ -1,8 +1,21 @@
 export type TimeOfDay = "day" | "night";
 export type Season = "spring" | "summer" | "autumn" | "winter";
+export type UiTheme = "porcelain" | "dusk" | "matcha" | "sakura";
 
 export type TimeSelection = "random" | TimeOfDay;
 export type SeasonSelection = "random" | Season;
+
+export const UI_THEMES: readonly UiTheme[] = ["porcelain", "dusk", "matcha", "sakura"];
+
+export const UI_THEME_META: Record<
+  UiTheme,
+  { label: string; bg: string; accent: string; dark?: boolean }
+> = {
+  porcelain: { label: "Ivory", bg: "#FAF8F3", accent: "#6B9E78" },
+  dusk: { label: "Dusk", bg: "#171F36", accent: "#7FC496", dark: true },
+  matcha: { label: "Matcha", bg: "#EAF3E6", accent: "#4E8D65" },
+  sakura: { label: "Sakura", bg: "#FDF1F4", accent: "#DF5F7E" },
+};
 
 export interface AtmosphereSelection {
   time: TimeSelection;

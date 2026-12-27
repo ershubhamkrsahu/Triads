@@ -86,6 +86,9 @@ const PETAL_DAISY = mat("petal-daisy", 0xfffcf4, 0.5);
 const LAVENDER = mat("lavender", 0x9b89d9, 0.56);
 const YELLOW = mat("yellow", 0xffd166, 0.45);
 const WIRE = mat("wire", 0x47382b, 0.72);
+const WATER = mat("water", 0x8ccbe0, 0.14, 0.08);
+const MUSHROOM_CAP = mat("mushroom-cap", 0xde6855, 0.54);
+const MUSHROOM_STEM = mat("mushroom-stem", 0xf8efe0, 0.74);
 const BUTTERFLY_CREAM = mat("butterfly-cream", 0xffe8a3, 0.42);
 const BUTTERFLY_CORAL = mat("butterfly-coral", 0xff9eb3, 0.42);
 
@@ -543,26 +546,26 @@ function makeFence() {
 function makeFairyLights() {
   const g = group();
   g.name = "FairyLights";
-  for (const x of [-2.2, 2.2]) {
-    add(g, new THREE.CylinderGeometry(0.065, 0.085, 1.24, 12), WOOD_LIGHT, [x, 0.62, 0]);
-    add(g, new THREE.SphereGeometry(0.105, 14, 10), WOOD, [x, 1.28, 0]);
-    add(g, new THREE.CylinderGeometry(0.15, 0.18, 0.08, 12), WOOD_DARK, [x, 0.04, 0]);
+  for (const x of [-2.05, 2.05]) {
+    add(g, new THREE.CylinderGeometry(0.06, 0.08, 1.16, 12), WOOD_LIGHT, [x, 0.58, 0]);
+    add(g, new THREE.SphereGeometry(0.098, 14, 10), WOOD, [x, 1.2, 0]);
+    add(g, new THREE.CylinderGeometry(0.14, 0.17, 0.08, 12), WOOD_DARK, [x, 0.04, 0]);
   }
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-2.2, 1.26, 0),
-    new THREE.Vector3(-1.15, 0.96, 0.06),
-    new THREE.Vector3(0, 0.8, 0.1),
-    new THREE.Vector3(1.15, 0.96, 0.06),
-    new THREE.Vector3(2.2, 1.26, 0),
+    new THREE.Vector3(-2.05, 1.18, 0),
+    new THREE.Vector3(-1.05, 0.92, 0.05),
+    new THREE.Vector3(0, 0.78, 0.09),
+    new THREE.Vector3(1.05, 0.92, 0.05),
+    new THREE.Vector3(2.05, 1.18, 0),
   ]);
-  add(g, new THREE.TubeGeometry(curve, 32, 0.022, 6, false), WIRE);
-  const bulbGeo = new THREE.SphereGeometry(0.085, 12, 10);
-  const capGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.065, 8);
+  add(g, new THREE.TubeGeometry(curve, 32, 0.02, 6, false), WIRE);
+  const bulbGeo = new THREE.SphereGeometry(0.082, 12, 10);
+  const capGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.06, 8);
   for (let i = 0; i < 9; i++) {
-    const t = 0.07 + (i / 8) * 0.86;
+    const t = 0.08 + (i / 8) * 0.84;
     const pt = curve.getPoint(t);
     add(g, capGeo, WIRE, [pt.x, pt.y - 0.03, pt.z]);
-    add(g, bulbGeo, BULB, [pt.x, pt.y - 0.125, pt.z], [0, 0, 0], [1, 1.15, 1]);
+    add(g, bulbGeo, BULB, [pt.x, pt.y - 0.118, pt.z], [0, 0, 0], [1, 1.15, 1]);
   }
   return g;
 }
@@ -771,6 +774,187 @@ function makeButterfly() {
   return g;
 }
 
+/** 21. Tiered stylized evergreen pine tree (frames corners & snows crisply). */
+function makePineTree() {
+  const g = group();
+  g.name = "PineTree";
+  add(g, new THREE.CylinderGeometry(0.11, 0.19, 0.95, 10), WOOD_DARK, [0, 0.48, 0]);
+  const tiers = [
+    [0.98, 0.92, 0.95, GREEN_DEEP],
+    [1.46, 0.76, 0.84, GREEN],
+    [1.92, 0.58, 0.74, OLIVE],
+    [2.34, 0.39, 0.62, LEAF_LIGHT],
+  ];
+  for (const [y, r, h, matTier] of tiers) {
+    add(g, new THREE.ConeGeometry(r, h, 9), matTier, [0, y, 0], [0, y * 0.7, 0]);
+  }
+  return g;
+}
+
+/** 22. Curved timber garden archway with climbing ivy, blooms & twin lanterns. */
+function makeArch() {
+  const g = group();
+  g.name = "Arch";
+  for (const side of [-1, 1]) {
+    add(g, new THREE.CylinderGeometry(0.07, 0.09, 1.55, 10), WOOD, [side * 0.95, 0.78, 0]);
+    add(g, new THREE.CylinderGeometry(0.14, 0.16, 0.1, 10), STONE_DARK, [side * 0.95, 0.05, 0]);
+    add(g, new THREE.CylinderGeometry(0.014, 0.014, 0.16, 6), BRASS, [side * 0.78, 1.48, 0]);
+    add(g, new THREE.CylinderGeometry(0.07, 0.07, 0.14, 10), LANTERN_CORE, [side * 0.78, 1.35, 0]);
+    add(g, new THREE.ConeGeometry(0.11, 0.08, 10), BRASS, [side * 0.78, 1.44, 0]);
+  }
+  const archCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.95, 1.52, 0),
+    new THREE.Vector3(-0.52, 1.98, 0),
+    new THREE.Vector3(0, 2.12, 0),
+    new THREE.Vector3(0.52, 1.98, 0),
+    new THREE.Vector3(0.95, 1.52, 0),
+  ]);
+  add(g, new THREE.TubeGeometry(archCurve, 24, 0.068, 8, false), WOOD_LIGHT);
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    const pt = archCurve.getPoint(t);
+    add(
+      g,
+      new THREE.DodecahedronGeometry(0.15, 0),
+      i % 2 ? LEAF : LEAF_LIGHT,
+      [pt.x, pt.y + 0.04, (i % 2 ? 1 : -1) * 0.06],
+      [i * 0.5, t * 2, 0],
+      [1.15, 0.8, 1.1]
+    );
+    if (i % 2 === 1) {
+      add(
+        g,
+        new THREE.SphereGeometry(0.07, 8, 6),
+        i % 4 === 1 ? PETAL_PINK : PETAL_SOFT,
+        [pt.x + 0.04, pt.y + 0.1, 0.08]
+      );
+    }
+  }
+  return g;
+}
+
+/** 23. Tiered carved stoneware garden birdbath with water basin & ceramic songbird. */
+function makeBirdbath() {
+  const g = group();
+  g.name = "Birdbath";
+  add(g, new THREE.CylinderGeometry(0.28, 0.34, 0.12, 16), STONE_DARK, [0, 0.06, 0]);
+  add(g, new THREE.CylinderGeometry(0.12, 0.19, 0.56, 14), STONE, [0, 0.38, 0]);
+  add(g, new THREE.CylinderGeometry(0.46, 0.24, 0.16, 20), STONE_LIGHT, [0, 0.72, 0]);
+  add(g, new THREE.TorusGeometry(0.44, 0.045, 10, 24), STONE_LIGHT, [0, 0.79, 0], [-Math.PI / 2, 0, 0]);
+  add(g, new THREE.CylinderGeometry(0.39, 0.38, 0.04, 20), WATER, [0, 0.78, 0]);
+  add(g, new THREE.SphereGeometry(0.12, 8, 6), MOSS, [-0.24, 0.08, 0.2], [0, 0, 0], [1.3, 0.5, 1]);
+  add(g, new THREE.SphereGeometry(0.075, 10, 8), PEARL, [0.38, 0.85, 0.12], [0.2, 0.4, 0], [1, 0.9, 1.25]);
+  add(g, new THREE.SphereGeometry(0.052, 10, 8), PEARL, [0.36, 0.92, 0.18]);
+  add(g, new THREE.ConeGeometry(0.022, 0.06, 6), YELLOW, [0.34, 0.92, 0.24], [Math.PI / 2, 0, 0]);
+  return g;
+}
+
+/** 24. Raised rustic timber planter bed overflowing with greenery & seasonal flowers. */
+function makePlanter() {
+  const g = group();
+  g.name = "Planter";
+  add(g, new THREE.BoxGeometry(1.16, 0.34, 0.56), WOOD, [0, 0.17, 0]);
+  add(g, new THREE.BoxGeometry(1.24, 0.06, 0.64), WOOD_LIGHT, [0, 0.35, 0]);
+  add(g, new THREE.BoxGeometry(1.06, 0.08, 0.46), SOIL, [0, 0.33, 0]);
+  const foliageSpots = [-0.36, -0.12, 0.12, 0.36];
+  foliageSpots.forEach((x, idx) => {
+    add(
+      g,
+      new THREE.DodecahedronGeometry(0.16, 1),
+      idx % 2 ? LEAF_LIGHT : GREEN,
+      [x, 0.45, idx % 2 ? 0.04 : -0.04],
+      [0, idx * 0.8, 0],
+      [1.1, 0.85, 1.1]
+    );
+    add(
+      g,
+      new THREE.SphereGeometry(0.068, 8, 6),
+      idx % 3 === 0 ? PETAL_PINK : idx % 3 === 1 ? YELLOW : PETAL_DAISY,
+      [x + 0.04, 0.56, 0.05]
+    );
+  });
+  return g;
+}
+
+/** 25. Cozy mossy garden branch with spotted storybook toadstools & fern fronds. */
+function makeMushrooms() {
+  const g = group();
+  g.name = "Mushrooms";
+  add(g, new THREE.CylinderGeometry(0.11, 0.14, 0.72, 10), WOOD_DARK, [0, 0.09, 0], [0.06, 0.3, Math.PI / 2]);
+  add(g, new THREE.SphereGeometry(0.16, 10, 8), MOSS, [-0.15, 0.11, 0.08], [0, 0, 0], [1.4, 0.55, 1.1]);
+  add(g, new THREE.DodecahedronGeometry(0.15, 0), LEAF, [0.24, 0.12, -0.08], [0, 0.5, 0], [1.2, 0.65, 1]);
+  for (const [mx, mz, h, capR] of [
+    [-0.1, -0.12, 0.24, 0.16],
+    [0.14, 0.14, 0.18, 0.12],
+    [-0.24, 0.15, 0.14, 0.095],
+  ]) {
+    add(g, new THREE.CylinderGeometry(capR * 0.28, capR * 0.36, h, 10), MUSHROOM_STEM, [mx, h * 0.5, mz]);
+    add(
+      g,
+      new THREE.SphereGeometry(capR, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      MUSHROOM_CAP,
+      [mx, h, mz],
+      [0.08, mx, 0],
+      [1, 0.85, 1]
+    );
+    add(g, new THREE.SphereGeometry(capR * 0.22, 6, 6), MUSHROOM_STEM, [mx + capR * 0.42, h + capR * 0.52, mz + capR * 0.25]);
+    add(g, new THREE.SphereGeometry(capR * 0.18, 6, 6), MUSHROOM_STEM, [mx - capR * 0.35, h + capR * 0.58, mz - capR * 0.22]);
+  }
+  return g;
+}
+
+/** 26. Neat stacked firewood log rack with mossy corner stone. */
+function makeLogPile() {
+  const g = group();
+  g.name = "LogPile";
+  add(g, new THREE.BoxGeometry(0.84, 0.06, 0.42), WOOD_DARK, [0, 0.04, 0]);
+  for (const row of [
+    { y: 0.14, xs: [-0.26, -0.09, 0.09, 0.26] },
+    { y: 0.28, xs: [-0.17, 0, 0.17] },
+    { y: 0.41, xs: [-0.09, 0.09] },
+  ]) {
+    for (const x of row.xs) {
+      add(g, new THREE.CylinderGeometry(0.075, 0.078, 0.44, 10), WOOD, [x, row.y, 0], [Math.PI / 2, 0, 0]);
+      add(g, new THREE.CylinderGeometry(0.056, 0.056, 0.452, 8), MUSHROOM_STEM, [x, row.y, 0], [Math.PI / 2, 0, 0]);
+    }
+  }
+  add(g, new THREE.DodecahedronGeometry(0.14, 1), STONE, [0.46, 0.08, 0.14], [0, 0.4, 0], [1.1, 0.65, 1]);
+  return g;
+}
+
+/** 27. Curved wrought-brass & walnut shepherd's-crook garden lamppost. */
+function makeLamppost() {
+  const g = group();
+  g.name = "Lamppost";
+  add(g, new THREE.CylinderGeometry(0.14, 0.2, 0.14, 10), STONE_DARK, [0, 0.07, 0]);
+  add(g, new THREE.CylinderGeometry(0.05, 0.075, 1.38, 10), WOOD_DARK, [0, 0.8, 0]);
+  add(g, new THREE.CylinderGeometry(0.032, 0.045, 0.28, 8), BRASS, [0, 1.54, 0.08], [0.55, 0, 0]);
+  add(g, new THREE.CylinderGeometry(0.015, 0.015, 0.14, 6), BRASS, [0, 1.56, 0.18]);
+  add(g, new THREE.ConeGeometry(0.14, 0.11, 10), BRASS, [0, 1.49, 0.18]);
+  add(g, new THREE.SphereGeometry(0.095, 12, 10), LANTERN_CORE, [0, 1.36, 0.18]);
+  add(g, new THREE.TorusGeometry(0.09, 0.016, 8, 16), BRASS_LIGHT, [0, 1.32, 0.18], [-Math.PI / 2, 0, 0]);
+  return g;
+}
+
+/** 28. Low curved grass blades, fern frond & clover tuft for zero bare meadow gaps. */
+function makeGrassTuft() {
+  const g = group();
+  g.name = "GrassTuft";
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + (i % 2) * 0.22;
+    const h = 0.22 + (i % 3) * 0.07;
+    add(
+      g,
+      new THREE.ConeGeometry(0.055, h, 5),
+      i % 3 === 0 ? LEAF_LIGHT : i % 2 ? GREEN : LEAF,
+      [Math.cos(a) * 0.08, h * 0.44, Math.sin(a) * 0.08],
+      [Math.sin(a) * 0.34, 0, -Math.cos(a) * 0.34]
+    );
+  }
+  add(g, new THREE.SphereGeometry(0.095, 8, 6), MOSS, [0, 0.05, 0], [0, 0, 0], [1.25, 0.45, 1.15]);
+  return g;
+}
+
 const models = {
   "board.glb": makeBoard(),
   "cell-pad.glb": makeCellPad(),
@@ -793,6 +977,14 @@ const models = {
   "bench.glb": makeBench(),
   "watering-can.glb": makeWateringCan(),
   "butterfly.glb": makeButterfly(),
+  "pine-tree.glb": makePineTree(),
+  "arch.glb": makeArch(),
+  "birdbath.glb": makeBirdbath(),
+  "planter.glb": makePlanter(),
+  "mushrooms.glb": makeMushrooms(),
+  "log-pile.glb": makeLogPile(),
+  "lamppost.glb": makeLamppost(),
+  "grass-tuft.glb": makeGrassTuft(),
 };
 
 await mkdir(OUT, { recursive: true });
