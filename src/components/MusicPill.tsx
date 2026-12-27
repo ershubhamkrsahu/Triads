@@ -122,11 +122,13 @@ export default function MusicPill() {
     <div className={`music-pill-wrap ${open ? "is-open" : ""}`} ref={rootRef}>
       <motion.button
         type="button"
-        className={`music-circle-pill${muted ? " is-muted" : ""}${playing && !muted ? " is-playing" : ""}`}
-        aria-label={`Audio controls — ${track.label}${muted ? ", muted" : playing ? ", playing" : ", paused"}`}
+        className={`music-circle-pill${muted ? " is-muted" : " is-sound-on"}${playing && !muted ? " is-playing" : ""}`}
+        aria-label={`Sound controls (${muted ? "Sound: Muted" : "Sound: On"}) — ${track.label}`}
+        aria-pressed={!muted}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={`${track.label} (Click for audio)`}
+        aria-controls="music-popover-menu"
+        title={`${muted ? "Sound: Muted" : "Sound: On"} · ${track.label}`}
         onClick={() => {
           playChime(open ? "click" : "whoosh");
           setOpen((value) => !value);
@@ -140,12 +142,13 @@ export default function MusicPill() {
         ) : (
           <SoundEqualizerBars playing={playing} bpm={track.bpm} />
         )}
-        <span className="music-circle-pill__label">{muted ? "Muted" : "Audio"}</span>
+        <span className="music-circle-pill__label">{muted ? "Sound: Muted" : "Sound: On"}</span>
       </motion.button>
 
       <AnimatePresence>
         {open && (
           <motion.div
+            id="music-popover-menu"
             className="music-popover"
             role="dialog"
             aria-label="Music and sound settings"

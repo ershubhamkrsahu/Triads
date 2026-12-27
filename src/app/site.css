@@ -307,10 +307,16 @@
   line-height: 1;
   color: var(--walnut-deep);
   letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.music-circle-pill.is-sound-on {
+  border-color: rgba(76, 122, 91, 0.34);
+  background: linear-gradient(180deg, rgba(255, 253, 248, 0.96) 0%, rgba(235, 245, 234, 0.9) 100%);
 }
 
 .music-circle-pill.is-muted .music-circle-pill__label {
-  color: var(--ink-mute);
+  color: #a64656;
 }
 
 .music-circle-pill:hover {
@@ -318,11 +324,22 @@
 }
 
 .music-circle-pill.is-playing {
-  border-color: rgba(107, 158, 120, 0.42);
+  border-color: rgba(107, 158, 120, 0.52);
 }
 
 .music-circle-pill.is-muted {
-  color: var(--ink-mute);
+  color: #b84b5d;
+  border-color: rgba(240, 93, 116, 0.35);
+  background: rgba(255, 244, 246, 0.92);
+}
+
+.music-circle-pill:focus-visible,
+.atmosphere-circle-pill:focus-visible {
+  outline: 2.5px solid var(--cobalt);
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 5px rgba(40, 116, 240, 0.24),
+    0 8px 18px -14px rgba(63, 43, 34, 0.45);
 }
 
 /* Atmosphere pill & popover */
@@ -374,6 +391,16 @@
   color: var(--walnut-deep);
   letter-spacing: -0.01em;
   white-space: nowrap;
+}
+
+.atmosphere-pill__chev {
+  flex: none;
+  color: var(--ink-soft);
+  transition: transform 0.2s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.atmosphere-pill__chev.is-open {
+  transform: rotate(180deg);
 }
 
 .atmosphere-popover {
@@ -3418,6 +3445,22 @@
     0 12px 22px -16px rgba(63, 43, 34, 0.5);
 }
 
+.rules-btn--outline-sage {
+  font-family: var(--font-display), ui-rounded, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 12.5px;
+  line-height: 1.18;
+  background: transparent;
+  border: 1px solid var(--sage);
+  color: var(--sage-deep);
+  box-shadow: none;
+}
+
+.rules-btn--outline-sage:hover:not(:disabled) {
+  background: rgba(107, 158, 120, 0.08);
+  border-color: var(--sage-deep);
+}
+
 .rules-strip {
   display: flex;
   flex-wrap: wrap;
@@ -5829,7 +5872,7 @@
   }
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
   .atmosphere-circle-pill,
   .music-circle-pill {
     width: 36px;
@@ -5837,6 +5880,7 @@
   }
 
   .atmosphere-pill__season-icon,
+  .atmosphere-pill__chev,
   .atmosphere-circle-pill__label,
   .music-circle-pill__label {
     display: none;
@@ -7253,6 +7297,30 @@
 }
 
 :root[data-ui-theme="dusk"] .topnav a,
+:root[data-ui-theme="dusk"] .music-circle-pill.is-sound-on {
+  border-color: rgba(123, 196, 146, 0.42);
+  background: linear-gradient(180deg, rgba(29, 44, 62, 0.94) 0%, rgba(24, 34, 58, 0.94) 100%);
+}
+
+:root[data-ui-theme="dusk"] .music-circle-pill.is-muted {
+  color: #ff98a8;
+  border-color: rgba(240, 93, 116, 0.48);
+  background: rgba(56, 28, 46, 0.92);
+}
+
+:root[data-ui-theme="dusk"] .music-circle-pill.is-muted .music-circle-pill__label {
+  color: #ffb2be;
+}
+
+:root[data-ui-theme="dusk"] .music-circle-pill:focus-visible,
+:root[data-ui-theme="dusk"] .atmosphere-circle-pill:focus-visible {
+  outline: 2.5px solid #7eb2ff;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 5px rgba(126, 178, 255, 0.3),
+    0 12px 26px -16px rgba(3, 6, 18, 0.78);
+}
+
 :root[data-ui-theme="dusk"] .atmosphere-circle-pill__label,
 :root[data-ui-theme="dusk"] .music-circle-pill__label {
   color: #b8c4e0;

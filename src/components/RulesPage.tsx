@@ -20,7 +20,7 @@ const STEPS = [
     key: "place",
     nav: "Place 3",
     title: "Place three",
-    sentence: "Take turns setting your three heirloom tokens into open ceramic wells.",
+    sentence: "Take turns placing your three pieces into empty spaces.",
     Diagram: PlaceDiagram,
   },
   {
@@ -43,7 +43,7 @@ const SHORTCUTS = [
   { key: "U", label: "Undo" },
   { key: "Y", label: "Redo" },
   { key: "R", label: "Reset View" },
-  { key: "N", label: "Restart" },
+  { key: "N", label: "New Game" },
   { key: "M", label: "Mute" },
 ];
 
@@ -135,12 +135,6 @@ export default function RulesPage() {
                 </div>
 
                 <div className="rules-editorial-panel__copy">
-                  <div className="rule-step-kicker">
-                    <span className="rule-step-num font-title tnum" aria-hidden="true">
-                      0{active + 1}
-                    </span>
-                    <span className="eyebrow">Step {active + 1} of 3</span>
-                  </div>
                   <h2>{step.title}</h2>
                   <p>{step.sentence}</p>
 
@@ -184,7 +178,7 @@ export default function RulesPage() {
                         href="/play?tutorial=1&mode=local"
                         className="rules-btn rules-btn--subtle"
                       >
-                        <Play size={14} fill="currentColor" aria-hidden="true" /> Play Now
+                        <Play size={14} fill="currentColor" aria-hidden="true" /> Start Playing
                       </Link>
                     )}
                   </div>
@@ -203,7 +197,7 @@ export default function RulesPage() {
           </div>
 
           <div className="rules-strip__group">
-            <span className="rules-strip__label">Draw &amp; Gestures</span>
+            <span className="rules-strip__label">Controls &amp; Rules</span>
             <p className="rules-strip__copy">
               3× same position = Draw · Tap well to place/hop · Drag board to orbit
             </p>
@@ -226,7 +220,7 @@ export default function RulesPage() {
             whileTap={reduced ? undefined : TAP_PRESS}
             transition={SPRING_TACTILE}
           >
-            <Link href="/play?mode=ai&difficulty=seedling" className="rules-btn rules-btn--primary">
+            <Link href="/play?mode=ai&difficulty=seedling" className="rules-btn rules-btn--outline-sage">
               Start Playing <ArrowRight size={15} aria-hidden="true" />
             </Link>
           </motion.div>

@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Flower2, Leaf, Moon, Shuffle, Snowflake, Sun } from "lucide-react";
+import { ChevronDown, Flower2, Leaf, Moon, Shuffle, Snowflake, Sun } from "lucide-react";
 import { useAtmosphere } from "@/providers/AtmosphereProvider";
 import { useAudio } from "@/providers/AudioProvider";
 import {
@@ -81,10 +81,11 @@ export default function AtmospherePill() {
       <motion.button
         type="button"
         className={`atmosphere-circle-pill atmosphere-circle-pill--${timeOfDay}`}
-        aria-label={`Garden sky & season — ${TIME_META[timeOfDay].label}, ${SEASON_META[season].label}`}
+        aria-label={`Theme menu — Theme: ${TIME_META[timeOfDay].short} (${SEASON_META[season].label})`}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={`${TIME_META[timeOfDay].short} · ${SEASON_META[season].label}`}
+        aria-controls="atmosphere-popover-menu"
+        title={`Theme: ${TIME_META[timeOfDay].short} (${SEASON_META[season].label})`}
         onClick={() => {
           playChime(open ? "click" : "whoosh");
           setOpen((v) => !v);
@@ -96,13 +97,19 @@ export default function AtmospherePill() {
         <TimeIcon size={15} className="atmosphere-pill__time-icon" aria-hidden="true" />
         <SeasonIcon size={14} className="atmosphere-pill__season-icon" aria-hidden="true" />
         <span className="atmosphere-circle-pill__label">
-          {TIME_META[timeOfDay].short} · {SEASON_META[season].label}
+          Theme: {TIME_META[timeOfDay].short} ({SEASON_META[season].label})
         </span>
+        <ChevronDown
+          size={13}
+          className={`atmosphere-pill__chev${open ? " is-open" : ""}`}
+          aria-hidden="true"
+        />
       </motion.button>
 
       <AnimatePresence>
         {open && (
           <motion.div
+            id="atmosphere-popover-menu"
             className="music-popover atmosphere-popover"
             role="dialog"
             aria-label="Garden sky and season"
