@@ -36,7 +36,7 @@ export default function OnlinePanel({ online }: Props) {
 
   if (snapshot && snapshot.matched) {
     return (
-      <div className="online-bar-wrap" aria-label="Online room">
+      <div className="online-bar-wrap" role="region" aria-label="Online room">
         <div className="online-bar-pill">
           <span className={`conn-badge conn-badge--${connection}`}>{connectionLabel}</span>
           <strong className="room-code--pill tnum">{snapshot.code}</strong>

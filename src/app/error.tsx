@@ -16,11 +16,15 @@ export default function ErrorPage({ reset }: { error: Error & { digest?: string 
           An unexpected error interrupted this view. Your saved progress is safe — try again, or
           head back to the garden.
         </p>
-        <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 26, flexWrap: "wrap" }}>
-          <button type="button" className="cta-btn cta-btn--primary" onClick={reset}>
+        <div className="error-actions">
+          <button
+            type="button"
+            className="cta-btn cta-btn--primary cta-btn--hero-primary"
+            onClick={reset}
+          >
             Try again
           </button>
-          <Link href="/" className="cta-btn">
+          <Link href="/" className="cta-btn cta-btn--outline-alt">
             Back to the garden
           </Link>
         </div>

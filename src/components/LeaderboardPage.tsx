@@ -9,10 +9,8 @@ import { LeaderboardEmptyCrest } from "@/components/icons/TriadIcons";
 import { useAudio } from "@/providers/AudioProvider";
 import {
   EASE_OUT_EXPO,
-  HOVER_LIFT,
   OPACITY_FADE,
   SPRING_TACTILE,
-  TAP_PRESS,
 } from "@/lib/motion";
 
 const UPCOMING_FEATURES = [
@@ -144,9 +142,9 @@ export default function LeaderboardPage() {
             the garden workshop.
           </p>
 
-          <div className="lb-soon-chips" aria-label="Upcoming leaderboard features">
+          <ul className="lb-soon-chips" aria-label="Upcoming leaderboard features">
             {UPCOMING_FEATURES.map((feature, index) => (
-              <motion.span
+              <motion.li
                 key={feature}
                 className="lb-soon-chip"
                 initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
@@ -158,25 +156,19 @@ export default function LeaderboardPage() {
                 }
               >
                 {feature}
-              </motion.span>
+              </motion.li>
             ))}
-          </div>
+          </ul>
 
           <div className="lb-soon-actions">
-            <motion.span
-              whileHover={reduced ? undefined : HOVER_LIFT}
-              whileTap={reduced ? undefined : TAP_PRESS}
-              transition={SPRING_TACTILE}
+            <Link
+              href="/play?mode=ai&difficulty=seedling"
+              className="rules-btn rules-btn--primary"
+              onClick={() => playChime("pop")}
             >
-              <Link
-                href="/play?mode=ai&difficulty=seedling"
-                className="rules-btn rules-btn--primary"
-                onClick={() => playChime("pop")}
-              >
-                <Play size={14} fill="currentColor" aria-hidden="true" /> Play a Match
-                <ArrowRight size={14} aria-hidden="true" />
-              </Link>
-            </motion.span>
+              <Play size={14} fill="currentColor" aria-hidden="true" /> Play a Match
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
             <Link href="/rules" className="rules-btn rules-btn--ghost">
               <BookOpen size={14} aria-hidden="true" /> Read Rules
             </Link>

@@ -81,7 +81,7 @@ export default function AtmospherePill() {
       <motion.button
         type="button"
         className={`atmosphere-circle-pill atmosphere-circle-pill--${timeOfDay}`}
-        aria-label={`Theme menu — Theme: ${TIME_META[timeOfDay].short} (${SEASON_META[season].label})`}
+        aria-label={`Theme: ${TIME_META[timeOfDay].short} (${SEASON_META[season].label}), open theme menu`}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls="atmosphere-popover-menu"

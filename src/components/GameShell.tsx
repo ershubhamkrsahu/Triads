@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Volume2, VolumeX } from "lucide-react";
 import ToyBoard from "./ToyBoard";
@@ -589,16 +590,17 @@ export default function GameShell({
             <span className="player-pill__name-text">{displayName}</span>
             {isYou && <em className="player-you-tag">You</em>}
           </strong>
-          <span
-            className="player-pill__pieces"
-            aria-label={`${displayName} has ${coins.length} of 3 pieces placed`}
-          >
+          <span className="player-pill__pieces">
+            <span className="sr-only">
+              {displayName} has {coins.length} of 3 pieces placed
+            </span>
             {[0, 1, 2].map((i) => {
               const filled = i < coins.length;
               const isSelected = effectivePhase === "target" && effectiveSelected === coins[i];
               return (
                 <motion.i
                   key={i}
+                  aria-hidden="true"
                   className={`piece-dot${filled ? " is-filled" : ""}${isSelected ? " is-selected" : ""}`}
                   animate={
                     reduced
@@ -613,14 +615,16 @@ export default function GameShell({
             })}
           </span>
         </span>
-        <span
-          className="player-pill__score tnum"
-          aria-label={`${scoreValue} ${scoreValue === 1 ? "win" : "wins"}`}
-        >
-          <span className="player-pill__score-num">
+        <span className="player-pill__score tnum">
+          <span className="sr-only">
+            {scoreValue} {scoreValue === 1 ? "win" : "wins"}
+          </span>
+          <span className="player-pill__score-num" aria-hidden="true">
             <RollingNumber value={scoreValue} />
           </span>
-          <span className="player-pill__score-unit">{scoreValue === 1 ? "win" : "wins"}</span>
+          <span className="player-pill__score-unit" aria-hidden="true">
+            {scoreValue === 1 ? "win" : "wins"}
+          </span>
         </span>
       </div>
     );
@@ -628,13 +632,19 @@ export default function GameShell({
 
   return (
     <main className="app-shell">
+      <h1 className="sr-only">
+        Triad Match — {mode === "ai" ? `VS ${diffLabel} AI` : mode === "online" ? "Online Match" : "Local Match"}
+      </h1>
       <SiteHeader
         onLeavePlay={() => {
           if (mode === "online" && online.snapshot) void online.leave();
         }}
       />
 
-      <section className="playfield" aria-label="Game board">
+      <section className="playfield" aria-labelledby="playfield-heading">
+        <h2 id="playfield-heading" className="sr-only">
+          Game board and score controls
+        </h2>
         <div className="stage">
           <ToyBoard
             board={displayState.board}
@@ -848,6 +858,13 @@ export default function GameShell({
             )}
           </AnimatePresence>
         </aside>
+
+        <nav className="sr-only" aria-label="Site directory">
+          <Link href="/">Main Menu</Link>
+          <Link href="/rules">How to play</Link>
+          <Link href="/leaderboard">Leaderboard</Link>
+          <Link href="/sitemap.xml">Site Map</Link>
+        </nav>
 
         {/* Unified cohesive bottom command dock (status + 5 labeled tactile controls) */}
         <div className="hud-command-bar">

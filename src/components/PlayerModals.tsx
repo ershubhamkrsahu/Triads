@@ -378,7 +378,14 @@ function ProfileModal() {
               <span><Gamepad2 size={15} aria-hidden="true" /> Level {player.level}</span>
               <span className="tnum">{player.xpIntoLevel} / {player.xpForLevel} XP</span>
             </div>
-            <div className="site-progress" aria-label={`Level progress ${player.xpIntoLevel} of ${player.xpForLevel} XP`}>
+            <div
+              className="site-progress"
+              role="progressbar"
+              aria-label={`Level progress ${player.xpIntoLevel} of ${player.xpForLevel} XP`}
+              aria-valuemin={0}
+              aria-valuemax={player.xpForLevel}
+              aria-valuenow={player.xpIntoLevel}
+            >
               <span style={{ width: `${Math.min(100, Math.round((player.xpIntoLevel / player.xpForLevel) * 100))}%` }} />
             </div>
           </div>

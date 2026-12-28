@@ -160,18 +160,12 @@ export default function RulesPage() {
                         Next: {STEPS[active + 1].nav} <ArrowRight size={15} aria-hidden="true" />
                       </motion.button>
                     ) : (
-                      <motion.span
-                        whileHover={reduced ? undefined : HOVER_LIFT}
-                        whileTap={reduced ? undefined : TAP_PRESS}
-                        transition={SPRING_TACTILE}
+                      <Link
+                        href="/play?tutorial=1&mode=local"
+                        className="rules-btn rules-btn--primary"
                       >
-                        <Link
-                          href="/play?tutorial=1&mode=local"
-                          className="rules-btn rules-btn--primary"
-                        >
-                          <Play size={15} fill="currentColor" aria-hidden="true" /> Start Playing
-                        </Link>
-                      </motion.span>
+                        <Play size={15} fill="currentColor" aria-hidden="true" /> Start Playing
+                      </Link>
                     )}
                     {active < STEPS.length - 1 && (
                       <Link
@@ -214,16 +208,11 @@ export default function RulesPage() {
             </div>
           </div>
 
-          <motion.div
-            className="rules-strip__cta"
-            whileHover={reduced ? undefined : HOVER_LIFT}
-            whileTap={reduced ? undefined : TAP_PRESS}
-            transition={SPRING_TACTILE}
-          >
+          <div className="rules-strip__cta">
             <Link href="/play?mode=ai&difficulty=seedling" className="rules-btn rules-btn--outline-sage">
               Start Playing <ArrowRight size={15} aria-hidden="true" />
             </Link>
-          </motion.div>
+          </div>
         </section>
       </div>
     </main>

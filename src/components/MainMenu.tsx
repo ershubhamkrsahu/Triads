@@ -23,10 +23,8 @@ import type { QuestView } from "@/lib/player-types";
 import {
   EASE_OUT_EXPO,
   ENTRANCE,
-  HOVER_LIFT,
   OPACITY_FADE,
   SPRING_TACTILE,
-  TAP_PRESS,
   panelReveal,
 } from "@/lib/motion";
 
@@ -346,8 +344,6 @@ export default function MainMenu() {
                         ? OPACITY_FADE
                         : { ...SPRING_TACTILE, delay: index * 0.045 }
                     }
-                    whileHover={reduced ? undefined : { y: -2, scale: 1.04 }}
-                    whileTap={reduced ? undefined : { y: 1, scale: 0.95 }}
                   >
                     <Link
                       href={`/play?mode=ai&difficulty=${level.id}`}
@@ -369,6 +365,7 @@ export default function MainMenu() {
 
         <motion.div
           className="mode-dock"
+          role="group"
           variants={containerVariants}
           initial="hidden"
           animate="show"
@@ -379,8 +376,6 @@ export default function MainMenu() {
               key={mode.key}
               className="dock-tile-wrap"
               variants={tileVariants}
-              whileHover={reduced ? undefined : HOVER_LIFT}
-              whileTap={reduced ? undefined : TAP_PRESS}
               transition={SPRING_TACTILE}
             >
               <MagneticTile>
@@ -398,8 +393,6 @@ export default function MainMenu() {
           <motion.div
             className="dock-tile-wrap"
             variants={tileVariants}
-            whileHover={reduced ? undefined : HOVER_LIFT}
-            whileTap={reduced ? undefined : TAP_PRESS}
             transition={SPRING_TACTILE}
           >
             <MagneticTile>
@@ -434,8 +427,6 @@ export default function MainMenu() {
               key={mode.key}
               className="dock-tile-wrap"
               variants={tileVariants}
-              whileHover={reduced ? undefined : HOVER_LIFT}
-              whileTap={reduced ? undefined : TAP_PRESS}
               transition={SPRING_TACTILE}
             >
               <MagneticTile>
@@ -451,7 +442,7 @@ export default function MainMenu() {
           ))}
         </motion.div>
 
-        <footer className="menu-legal-row" aria-label="Quests, privacy, and contact">
+        <footer className="menu-legal-row" aria-label="Quests, privacy, contact, and site map">
           <button
             type="button"
             className={`menu-utility-btn${questsOpen ? " is-open" : ""}`}
@@ -473,6 +464,10 @@ export default function MainMenu() {
           <span aria-hidden="true">·</span>
           <Link href="/privacy#contact" className="menu-utility-link">
             Contact
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link href="/sitemap.xml" className="menu-utility-link">
+            Site Map
           </Link>
         </footer>
       </div>

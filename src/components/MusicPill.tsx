@@ -123,7 +123,7 @@ export default function MusicPill() {
       <motion.button
         type="button"
         className={`music-circle-pill${muted ? " is-muted" : " is-sound-on"}${playing && !muted ? " is-playing" : ""}`}
-        aria-label={`Sound controls (${muted ? "Sound: Muted" : "Sound: On"}) — ${track.label}`}
+        aria-label={`${muted ? "Sound: Muted" : "Sound: On"} — ${track.label}, open sound controls`}
         aria-pressed={!muted}
         aria-expanded={open}
         aria-haspopup="dialog"

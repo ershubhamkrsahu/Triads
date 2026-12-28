@@ -61,15 +61,9 @@ function Brand({ onNavigateHome }: { onNavigateHome?: () => void }) {
         if (!reduced) playChime("tick");
       }}
     >
-      <motion.span
-        className="brand__glyph"
-        aria-hidden="true"
-        whileHover={reduced ? undefined : { rotate: -10, scale: 1.09 }}
-        whileTap={reduced ? undefined : { rotate: 4, scale: 0.94 }}
-        transition={SPRING_TACTILE}
-      >
+      <span className="brand__glyph" aria-hidden="true">
         <TriadCrestIcon />
-      </motion.span>
+      </span>
       <span className="brand__name">Triad</span>
     </Link>
   );
@@ -118,12 +112,12 @@ function AccountCluster() {
         >
           <TriadAvatar username={player.username} image={player.image} size="sm" />
           <span className="account-pill__name">{player.username}</span>
-          <span
-            className="account-pill__coins tnum"
-            aria-label={`${player.coins.toLocaleString("en-US")} coins`}
-          >
+          <span className="account-pill__coins tnum">
             <IconCoin size={13} />
-            <RollingNumber value={player.coins.toLocaleString("en-US")} />
+            <span aria-hidden="true">
+              <RollingNumber value={player.coins.toLocaleString("en-US")} />
+            </span>
+            <span className="sr-only">{player.coins.toLocaleString("en-US")} coins</span>
           </span>
           <ChevronDown size={14} className="account-pill__chev" aria-hidden="true" />
         </motion.button>
