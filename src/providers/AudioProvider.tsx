@@ -24,6 +24,12 @@ import { usePlayer } from "@/providers/PlayerProvider";
 export type Chime =
   | "place"
   | "hop"
+  | "select"
+  | "deselect"
+  | "undo"
+  | "redo"
+  | "draw"
+  | "hover"
   | "invalid"
   | "win"
   | "restart"
@@ -35,6 +41,13 @@ export type Chime =
   | "cheer"
   | "threat"
   | "blocked";
+
+export interface ChimeOptions {
+  /** Stereo position (-1 left .. +1 right). */
+  pan?: number;
+  /** Musical progression index (advances pentatonic pitch cleanly). */
+  step?: number;
+}
 
 export interface BeatState {
   active: boolean;
@@ -78,7 +91,7 @@ interface AudioContextValue extends AudioUi {
   setSfxVolume: (volume: number) => void;
   toggleLock: () => void;
   setCelebrating: (celebrating: boolean) => void;
-  playChime: (kind: Chime) => void;
+  playChime: (kind: Chime, options?: ChimeOptions) => void;
   unlockAudio: () => void;
   getBeatState: () => BeatState;
 }
@@ -122,7 +135,9 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const rampTimersRef = useRef<Map<HTMLAudioElement, number>>(new Map());
   const transitioningDeckRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContextInstance | null>(null);
+  const sfxBusRef = useRef<{ dry: GainNode; wet: GainNode } | null>(null);
   const noiseBufRef = useRef<AudioBuffer | null>(null);
+  const lastHoverAtRef = useRef(0);
   const wasPlayingHiddenRef = useRef(false);
   const hydratedRef = useRef(false);
   const hadStoredPrefsRef = useRef(false);
@@ -589,10 +604,45 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     [fadeAudio, targetVolumeFor]
   );
 
+  /** Lazy-creates a soft-limited master SFX bus + courtyard shimmer tail. */
+  const ensureSfxBus = useCallback((ctx: AudioContextInstance) => {
+    if (sfxBusRef.current) return sfxBusRef.current;
+    const dry = ctx.createGain();
+    const wet = ctx.createGain();
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-14, ctx.currentTime);
+    comp.knee.setValueAtTime(12, ctx.currentTime);
+    comp.ratio.setValueAtTime(4, ctx.currentTime);
+    comp.attack.setValueAtTime(0.003, ctx.currentTime);
+    comp.release.setValueAtTime(0.14, ctx.currentTime);
+
+    dry.connect(comp);
+
+    const delay = ctx.createDelay(0.4);
+    delay.delayTime.setValueAtTime(0.115, ctx.currentTime);
+    const tone = ctx.createBiquadFilter();
+    tone.type = "lowpass";
+    tone.frequency.setValueAtTime(2400, ctx.currentTime);
+    const feedback = ctx.createGain();
+    feedback.gain.setValueAtTime(0.2, ctx.currentTime);
+    wet.gain.setValueAtTime(0.28, ctx.currentTime);
+
+    wet.connect(delay);
+    delay.connect(tone);
+    tone.connect(comp);
+    tone.connect(feedback);
+    feedback.connect(delay);
+
+    comp.connect(ctx.destination);
+    sfxBusRef.current = { dry, wet };
+    return sfxBusRef.current;
+  }, []);
+
   /** Shared filtered noise burst helper for crisp ceramic clinks & warm swooshes. */
   const triggerNoise = useCallback(
     (
       ctx: AudioContextInstance,
+      dest: AudioNode,
       start: number,
       dur: number,
       freqStart: number,
@@ -616,11 +666,11 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       filter.frequency.exponentialRampToValueAtTime(Math.max(80, freqEnd), start + dur);
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainPeak), start + 0.014);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainPeak), start + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       src.start(start);
       src.stop(start + dur + 0.02);
     },
@@ -628,9 +678,14 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   );
 
   const playChime = useCallback(
-    (kind: Chime) => {
+    (kind: Chime, options?: ChimeOptions) => {
       const state = uiRef.current;
       if (state.muted || state.sfxVolume <= 0 || typeof window === "undefined") return;
+      if (kind === "hover") {
+        const nowMs = performance.now();
+        if (nowMs - lastHoverAtRef.current < 68) return;
+        lastHoverAtRef.current = nowMs;
+      }
       try {
         const Ctor =
           window.AudioContext ??
@@ -639,14 +694,40 @@ export function AudioProvider({ children }: { children: ReactNode }) {
         if (!audioCtxRef.current) audioCtxRef.current = new Ctor();
         const ctx = audioCtxRef.current;
         if (ctx.state === "suspended") void ctx.resume();
-        const volumeScale = state.sfxVolume;
-        const start = ctx.currentTime + 0.008;
 
-        // Subtle pitch variation prevents ear fatigue on repeated moves and hovers.
+        const bus = ensureSfxBus(ctx);
+        const volumeScale = state.sfxVolume;
+        const start = ctx.currentTime + 0.006;
+
+        // Stereo pan support (-0.75..+0.75) for spatial board placement & hops.
+        let targetNode: AudioNode = bus.dry;
+        const panAmount = options?.pan;
+        if (
+          typeof panAmount === "number" &&
+          Math.abs(panAmount) > 0.02 &&
+          typeof ctx.createStereoPanner === "function"
+        ) {
+          const panner = ctx.createStereoPanner();
+          panner.pan.setValueAtTime(Math.max(-0.75, Math.min(0.75, panAmount)), start);
+          panner.connect(bus.dry);
+          targetNode = panner;
+        }
+
+        // Seasonal pentatonic palette so successive placements feel musical.
+        const season = document.documentElement.dataset.season;
+        const scale =
+          season === "winter"
+            ? [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66]
+            : season === "autumn"
+              ? [440.0, 523.25, 587.33, 659.25, 783.99, 880.0]
+              : [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+        const stepIdx = Math.abs(Math.floor(options?.step ?? 0)) % scale.length;
+        const stepFreq = scale[stepIdx];
+
         const jitter =
-          kind === "tick" || kind === "pop"
+          kind === "tick" || kind === "pop" || kind === "hover"
             ? 0.94 + Math.random() * 0.12
-            : kind === "place" || kind === "hop"
+            : kind === "place" || kind === "hop" || kind === "select"
               ? 0.985 + Math.random() * 0.03
               : 1;
 
@@ -656,95 +737,129 @@ export function AudioProvider({ children }: { children: ReactNode }) {
           dur: number,
           wave: OscillatorType,
           peak: number,
-          endFreq?: number
+          endFreq?: number,
+          sendWet = false
         ) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = wave;
           osc.frequency.setValueAtTime(freq * jitter, start + offset);
           if (endFreq) {
-            osc.frequency.exponentialRampToValueAtTime(endFreq * jitter, start + offset + dur);
+            osc.frequency.exponentialRampToValueAtTime(
+              Math.max(40, endFreq * jitter),
+              start + offset + dur
+            );
           }
           gain.gain.setValueAtTime(0.0001, start + offset);
           gain.gain.exponentialRampToValueAtTime(
             Math.max(0.0002, peak * volumeScale),
-            start + offset + 0.016
+            start + offset + 0.014
           );
           gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + dur);
           osc.connect(gain);
-          gain.connect(ctx.destination);
+          gain.connect(targetNode);
+          if (sendWet) gain.connect(bus.wet);
           osc.start(start + offset);
           osc.stop(start + offset + dur + 0.03);
         };
 
         if (kind === "win") {
-          // Playful marimba victory arpeggio with harmonic glock overtone
+          // Playful marimba + glockenspiel victory arpeggio with courtyard shimmer
           const arpeggio: Array<[number, number, number]> = [
-            [523.25, 0, 0.22],
-            [659.25, 0.09, 0.22],
-            [783.99, 0.18, 0.24],
-            [1046.5, 0.28, 0.38],
-            [1318.51, 0.39, 0.44],
+            [523.25, 0, 0.24],
+            [659.25, 0.085, 0.24],
+            [783.99, 0.17, 0.26],
+            [987.77, 0.255, 0.28],
+            [1174.66, 0.34, 0.34],
+            [1567.98, 0.43, 0.46],
           ];
           for (const [f, off, dur] of arpeggio) {
-            playTone(f, off, dur, "sine", 0.055);
-            playTone(f * 2, off, dur * 0.55, "triangle", 0.016);
+            playTone(f, off, dur, "sine", 0.056, undefined, true);
+            playTone(f * 2, off, dur * 0.52, "triangle", 0.015, undefined, true);
           }
+        } else if (kind === "draw") {
+          // Gentle warm resolving courtyard chord
+          playTone(392.0, 0, 0.32, "sine", 0.04, undefined, true);
+          playTone(523.25, 0.05, 0.34, "sine", 0.038, undefined, true);
+          playTone(659.25, 0.1, 0.38, "triangle", 0.022, undefined, true);
+        } else if (kind === "select") {
+          // Crisp porcelain lift-off click + rising kalimba overtone
+          triggerNoise(ctx, targetNode, start, 0.025, 1600, 2600, 3.8, 0.016 * volumeScale);
+          playTone(stepFreq, 0, 0.075, "sine", 0.036, stepFreq * 1.25);
+          playTone(stepFreq * 1.5, 0.032, 0.11, "sine", 0.026, undefined, true);
+        } else if (kind === "deselect") {
+          playTone(stepFreq * 1.25, 0, 0.065, "sine", 0.028, stepFreq);
         } else if (kind === "hop") {
-          // Warm wooden air swoosh followed by cushioned stoneware landing thud + tone
-          triggerNoise(ctx, start, 0.14, 380, 920, 2.2, 0.038 * volumeScale);
-          playTone(230, 0.08, 0.11, "sine", 0.055, 130);
-          playTone(1760, 0.09, 0.045, "sine", 0.018);
-          playTone(698.46, 0.1, 0.14, "sine", 0.038);
+          // Warm breezy arc swoosh followed by cushioned stoneware landing + sparkle
+          triggerNoise(ctx, targetNode, start, 0.145, 360, 960, 2.2, 0.04 * volumeScale);
+          playTone(235, 0.08, 0.12, "sine", 0.058, 118);
+          playTone(1760, 0.09, 0.05, "sine", 0.02, undefined, true);
+          playTone(stepFreq * 1.25, 0.105, 0.16, "sine", 0.04, undefined, true);
         } else if (kind === "place") {
-          // Crisp stoneware clink + warm porcelain resonance
-          triggerNoise(ctx, start, 0.04, 2400, 1400, 4.5, 0.025 * volumeScale);
-          playTone(2180, 0, 0.045, "sine", 0.022);
-          playTone(587.33, 0.008, 0.11, "sine", 0.046);
-          playTone(880, 0.06, 0.15, "sine", 0.032);
+          // Layered stoneware clink + sub-thump + seasonal pentatonic marimba voice
+          triggerNoise(ctx, targetNode, start, 0.038, 2500, 1450, 4.4, 0.026 * volumeScale);
+          playTone(172, 0, 0.065, "sine", 0.048, 84);
+          playTone(2240, 0, 0.042, "sine", 0.02);
+          playTone(stepFreq, 0.006, 0.14, "sine", 0.046, undefined, true);
+          playTone(stepFreq * 1.5, 0.052, 0.15, "sine", 0.026, undefined, true);
+        } else if (kind === "hover") {
+          // Whisper-quiet felt/wooden cursor brush over valid interactive tiles
+          triggerNoise(ctx, targetNode, start, 0.014, 1900, 1300, 4.5, 0.0055 * volumeScale);
+          playTone(980, 0, 0.02, "sine", 0.0055, 860);
+        } else if (kind === "undo") {
+          // Quick downward rewind pair
+          triggerNoise(ctx, targetNode, start, 0.05, 1600, 720, 2.8, 0.014 * volumeScale);
+          playTone(659.25, 0, 0.07, "sine", 0.034);
+          playTone(493.88, 0.048, 0.11, "sine", 0.032, undefined, true);
+        } else if (kind === "redo") {
+          // Crisp forward snap pair
+          triggerNoise(ctx, targetNode, start, 0.045, 760, 1750, 2.8, 0.014 * volumeScale);
+          playTone(493.88, 0, 0.065, "sine", 0.032);
+          playTone(659.25, 0.045, 0.11, "sine", 0.035, undefined, true);
         } else if (kind === "threat") {
-          // Delicate harmonic bell warning
-          playTone(587.33, 0, 0.18, "sine", 0.034);
-          playTone(830.61, 0.08, 0.24, "triangle", 0.026);
+          // Delicate harmonic bell warning with crystal shimmer
+          playTone(587.33, 0, 0.18, "sine", 0.036, undefined, true);
+          playTone(830.61, 0.075, 0.24, "triangle", 0.026, undefined, true);
         } else if (kind === "blocked") {
-          // Relieved major resolving chime
-          playTone(698.46, 0, 0.12, "sine", 0.036);
-          playTone(1046.5, 0.07, 0.2, "sine", 0.038);
+          // Relieved major chord resolution
+          playTone(659.25, 0, 0.13, "sine", 0.036, undefined, true);
+          playTone(987.77, 0.065, 0.18, "sine", 0.038, undefined, true);
+          playTone(1318.5, 0.12, 0.22, "sine", 0.024, undefined, true);
         } else if (kind === "invalid") {
-          playTone(174.6, 0, 0.14, "triangle", 0.048, 138);
-          playTone(146.8, 0.08, 0.16, "triangle", 0.04, 118);
+          playTone(174.6, 0, 0.13, "triangle", 0.046, 132);
+          playTone(146.8, 0.075, 0.15, "triangle", 0.038, 112);
         } else if (kind === "restart") {
-          playTone(392, 0, 0.11, "sine", 0.04);
-          playTone(493.88, 0.05, 0.12, "sine", 0.038);
-          playTone(587.33, 0.1, 0.16, "sine", 0.042);
+          playTone(392, 0, 0.11, "sine", 0.04, undefined, true);
+          playTone(493.88, 0.05, 0.12, "sine", 0.038, undefined, true);
+          playTone(587.33, 0.1, 0.18, "sine", 0.044, undefined, true);
         } else if (kind === "click") {
-          triggerNoise(ctx, start, 0.022, 1900, 1200, 4, 0.015 * volumeScale);
-          playTone(760, 0, 0.042, "sine", 0.02);
+          triggerNoise(ctx, targetNode, start, 0.02, 2000, 1250, 4.2, 0.015 * volumeScale);
+          playTone(760, 0, 0.04, "sine", 0.021, 680);
         } else if (kind === "tick") {
           // Ultra-lightweight wooden card/keycap hover detent
-          triggerNoise(ctx, start, 0.014, 2600, 1700, 5.2, 0.008 * volumeScale);
+          triggerNoise(ctx, targetNode, start, 0.014, 2600, 1700, 5.2, 0.008 * volumeScale);
           playTone(1380, 0, 0.024, "sine", 0.01, 920);
         } else if (kind === "pop") {
           // Crisp cork/ceramic pop for spark bursts & switches
-          playTone(460, 0, 0.055, "sine", 0.026, 980);
-          playTone(1480, 0.022, 0.05, "triangle", 0.014);
+          playTone(460, 0, 0.055, "sine", 0.028, 980);
+          playTone(1480, 0.022, 0.055, "triangle", 0.016, undefined, true);
         } else if (kind === "whoosh") {
           // Soft airy sweep for popovers and drawers
-          triggerNoise(ctx, start, 0.1, 460, 1320, 2.0, 0.016 * volumeScale);
+          triggerNoise(ctx, targetNode, start, 0.1, 460, 1320, 2.0, 0.016 * volumeScale);
         } else if (kind === "poke") {
-          // Soft clay squeak-pop
-          playTone(740, 0, 0.075, "triangle", 0.045, 1120);
-          playTone(1318.5, 0.055, 0.095, "sine", 0.034);
+          // Soft clay squeak-giggle
+          playTone(720, 0, 0.07, "triangle", 0.044, 1140);
+          playTone(1318.5, 0.055, 0.095, "sine", 0.036, 1520, true);
         } else if (kind === "cheer") {
-          playTone(659.25, 0, 0.12, "sine", 0.04);
-          playTone(880, 0.07, 0.12, "sine", 0.04);
-          playTone(1046.5, 0.14, 0.2, "sine", 0.042);
+          playTone(659.25, 0, 0.12, "sine", 0.04, undefined, true);
+          playTone(880, 0.07, 0.12, "sine", 0.042, undefined, true);
+          playTone(1318.5, 0.14, 0.24, "sine", 0.044, undefined, true);
         }
       } catch {
         // Audio is optional; ignore unavailable contexts.
       }
     },
-    [triggerNoise]
+    [ensureSfxBus, triggerNoise]
   );
 
   const getBeatState = useCallback((): BeatState => {

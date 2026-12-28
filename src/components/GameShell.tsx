@@ -222,10 +222,42 @@ export default function GameShell({
   useEffect(() => {
     const previous = prevMoveCountRef.current;
     prevMoveCountRef.current = displayState.moveCount;
-    if (displayState.moveCount > previous) {
-      if (displayState.lastMove?.from === null) playChime("place");
+    if (displayState.moveCount > previous && displayState.lastMove?.from === null) {
+      const col = displayState.lastMove.to % 3;
+      playChime("place", { pan: (col - 1) * 0.35, step: displayState.moveCount - 1 });
     }
   }, [displayState.moveCount, displayState.lastMove, playChime]);
+
+  const prevSelectedRef = useRef<{ cell: Cell | null; moveCount: number }>({
+    cell: effectiveSelected,
+    moveCount: displayState.moveCount,
+  });
+  useEffect(() => {
+    const previous = prevSelectedRef.current;
+    prevSelectedRef.current = { cell: effectiveSelected, moveCount: displayState.moveCount };
+    if (effectiveSelected !== previous.cell) {
+      if (effectiveSelected !== null) {
+        const col = effectiveSelected % 3;
+        playChime("select", { pan: (col - 1) * 0.35, step: displayState.moveCount });
+      } else if (
+        previous.cell !== null &&
+        displayState.moveCount === previous.moveCount &&
+        !displayState.winner &&
+        !displayState.draw
+      ) {
+        const col = previous.cell % 3;
+        playChime("deselect", { pan: (col - 1) * 0.35, step: displayState.moveCount });
+      }
+    }
+  }, [effectiveSelected, displayState.moveCount, displayState.winner, displayState.draw, playChime]);
+
+  const prevDrawRef = useRef(false);
+  useEffect(() => {
+    if (displayState.draw && !prevDrawRef.current) {
+      playChime("draw");
+    }
+    prevDrawRef.current = Boolean(displayState.draw);
+  }, [displayState.draw, playChime]);
 
   useEffect(() => {
     if (mode === "online" && online.snapshot?.round) {
@@ -303,7 +335,7 @@ export default function GameShell({
       current = previous;
     }
     if (removed.length === 0) return;
-    playChime("click");
+    playChime("undo");
     setState(current);
     setSelectedPick(null);
     setRedoStack((stack) => [...stack, ...removed]);
@@ -312,7 +344,7 @@ export default function GameShell({
   const handleRedo = useCallback(() => {
     if (mode === "online" || redoStack.length === 0 || isAiThinking) return;
     const next = redoStack[redoStack.length - 1];
-    playChime("click");
+    playChime("redo");
     setRedoStack(redoStack.slice(0, -1));
     setState(next);
     setSelectedPick(null);

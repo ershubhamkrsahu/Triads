@@ -54,8 +54,8 @@ export interface BoardViewProps {
   onFigurinePoke?: (player: Player) => void;
   /** Fired when the user drags to rotate the board. */
   onBoardDrag?: () => void;
-  /** Fired for contextual gameplay Foley (hop landing, threat alert, threat blocked). */
-  onGameChime?: (kind: "hop" | "threat" | "blocked") => void;
+  /** Fired for contextual gameplay Foley (hop landing, threat alert, threat blocked, tile hover). */
+  onGameChime?: (kind: "hop" | "threat" | "blocked" | "hover") => void;
   /** True while the pointer rests on the Rematch / Play again button. */
   rematchHover?: boolean;
   /** Controls whether the Player X / O 3D companion models are shown (hidden when an online seat is empty). */
@@ -1627,6 +1627,17 @@ export default function ToyBoard(props: BoardViewProps) {
       if (cell !== hoveredCell) {
         hoveredCell = cell;
         callbacksRef.current.onHoverCell(cell);
+        if (cell !== null) {
+          const cur = propsRef.current;
+          const validHover =
+            cur.canInteract &&
+            !cur.winner &&
+            !cur.draw &&
+            (cur.phase === "place" || cur.phase === "target"
+              ? cur.board[cell] === 0
+              : cur.board[cell] === cur.turn);
+          if (validHover) callbacksRef.current.onGameChime?.("hover");
+        }
       }
       renderer.domElement.style.cursor = cell === null ? "grab" : "pointer";
     };
